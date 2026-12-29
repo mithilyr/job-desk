@@ -19,6 +19,7 @@ from . import __version__, cv, db, interview, llm, mailer, pipeline, schedule, s
 WEB = Path(__file__).parent / "web"
 TOKEN = pysecrets.token_urlsafe(32)
 PORT = {"n": 0}
+WINDOW = {"paint": lambda theme: None}  # the desktop window colours its own title bar
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 
@@ -94,6 +95,8 @@ def put_settings(changes: dict = Body(...)):
         except ValueError:
             db.save_settings({"when_closed": old["when_closed"], "daily_time": old["daily_time"]})
             raise
+    if s["theme"] != old["theme"]:
+        WINDOW["paint"](s["theme"])
     return s
 
 

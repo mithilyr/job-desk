@@ -10,10 +10,7 @@ It works in other countries too. It runs on your own computer. It uses the AI yo
 
 ### [Download Job Desk](https://github.com/mithilyr/job-desk/archive/refs/heads/main.zip) · [How to install it](#install-it)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark.png">
-  <img src="docs/images/overview.png" alt="The Overview page: the last check, what needs you, and the next interview">
-</picture>
+<img src="docs/images/overview.png" alt="The Overview page: the last check, what needs you, and the next interview">
 
 *The person, companies and adverts in all these pictures are made up.*
 
@@ -174,6 +171,8 @@ Read the last page, choose what you want, and press **Start finding jobs**.
 The first check can take a while. You can leave it running.
 
 ## Use it every day
+
+The app is light. For dark colours, press the small moon at the top. Press the sun to go back.
 
 ### See what needs you
 

@@ -44,6 +44,13 @@ function act(label, work, { main, plain, busy = "Working" } = {}) {
   } }, label);
   return b;
 }
+const look = () => {
+  const night = S.settings.theme === "dark", label = night ? "Use light colours" : "Use dark colours";
+  return h("button.look", { type: "button", title: label, "aria-label": label, onclick: async e => {
+    try { S.settings = await api("settings", "PUT", { theme: night ? "light" : "dark" }); paint(); e.target.closest("button").replaceWith(look()); } catch (x) { toast(x.message); }
+  } }, h("img", { src: night ? "/sun.svg" : "/moon.svg", alt: "" }));
+};
+const paint = () => document.documentElement.classList.toggle("night", S.settings.theme === "dark");
 const field = (label, input, help) => h("label", null, label, input, help ? h("div.small.soft", null, help) : null);
 const lines = s => s.split("\n").map(x => x.trim()).filter(Boolean);
 const fmt = d => { if (!d) return ""; const x = new Date(d.length === 10 ? d + "T12:00" : d); return isNaN(x) ? "" : x.toLocaleDateString("en-GB", { day: "numeric", month: "short" }); };
@@ -69,7 +76,7 @@ async function setup() {
   const at = STEPS.indexOf(step);
   root.replaceChildren(h("div.setup", null,
     h("div.row.between", null, h("div.brand", { style: "margin:0" }, h("img", { src: "/icon.svg", alt: "" }), h("span", null, "Job Desk")),
-      at > 0 ? h("button.plain", { onclick: () => go(STEPS[at - 1]) }, "Back") : null),
+      h("div.row", null, at > 0 ? h("button.plain", { onclick: () => go(STEPS[at - 1]) }, "Back") : null, look())),
     h("div.steps", { role: "img", "aria-label": `Step ${at + 1} of ${STEPS.length}` }, STEPS.map((_, i) => h("i" + (i <= at ? ".on" : "")))), view));
   scrollTo(0, 0);
 }
@@ -388,11 +395,11 @@ let place = "";
 async function load() {
   const here = page + openId + step + qAt;
   if (here !== place) { place = here; document.getElementById("toast").textContent = ""; }
-  S = await api("state");
+  S = await api("state"); paint();
   if (!S.settings.setup_done) return setup();
   jobs = await api("jobs");
   const view = await PAGES[page][1](), key = page + openId, y = scrollY;
-  root.replaceChildren(h("div.shell", null, h("nav", { "aria-label": "Pages" }, h("div.brand", null, h("img", { src: "/icon.svg", alt: "" }), h("span", null, "Job Desk")),
+  root.replaceChildren(h("div.shell", null, h("nav", { "aria-label": "Pages" }, h("div.brand", null, h("img", { src: "/icon.svg", alt: "" }), h("span", null, "Job Desk"), look()),
     Object.entries(PAGES).filter(([, [l]]) => l).map(([k, [l]]) => h("button", { "aria-current": k === page ? "page" : null, onclick: () => show(k) }, l, k === "yours" && yours().length ? h("span.count", null, String(yours().length)) : null)),
     h("div.end.small.soft", null, "Version " + S.version)), h("main", null, h("div.stack", null, view))));
   scrollTo(0, key === shown ? y : 0); shown = key;

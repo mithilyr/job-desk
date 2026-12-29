@@ -116,3 +116,13 @@ def test_a_failed_background_check_leaves_a_note(desk, monkeypatch):
     with pytest.raises(ZeroDivisionError):
         __main__.main()
     assert "stopped early" in db.updates()[0]["text"]
+
+
+def test_light_unless_the_person_picks_dark(web, monkeypatch):  # noqa: F811
+    painted = []
+    monkeypatch.setitem(server.WINDOW, "paint", painted.append)
+    assert web.get("/api/state").json()["settings"]["theme"] == "light"
+    web.put("/api/settings", json={"theme": "dark"})
+    web.put("/api/settings", json={"daily_limit": 4})
+    assert web.put("/api/settings", json={"theme": "x"}).json()["theme"] == "light"
+    assert painted == ["dark", "light"]

@@ -70,8 +70,11 @@ def open_app(use_browser):
         try:
             import webview
             webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
-            webview.create_window("Job Desk", url, width=1280, height=860, min_size=(400, 560),
-                                  text_select=True, background_color="#f0efea")
+            w = webview.create_window("Job Desk", url, width=1280, height=860, min_size=(400, 560),
+                                  text_select=True, background_color="#171310" if db.settings()["theme"] == "dark" else "#f0efea")
+            if sys.platform == "win32":
+                server.WINDOW["paint"] = lambda theme: title_bar(w, theme)
+                w.events.shown += lambda: title_bar(w, db.settings()["theme"])
             webview.start(icon=str(Path(__file__).parent / "web" / "icon.ico"))
             return
         except Exception as e:  # no window toolkit (common on Linux): the browser works the same
@@ -83,6 +86,16 @@ def open_app(use_browser):
         while True:
             time.sleep(3600)
     except KeyboardInterrupt:
+        pass
+
+
+def title_bar(window, theme):
+    """Match the Windows title bar to the app's colours instead of the computer's."""
+    import ctypes
+    try:
+        dark = ctypes.c_int(theme == "dark")
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(window.native.Handle.ToInt64()), 20, ctypes.byref(dark), 4)
+    except Exception:  # only a colour: older Windows versions don't have it
         pass
 
 

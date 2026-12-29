@@ -68,7 +68,7 @@ DEFAULTS = {
     "provider": {}, "auto_send": True, "paused": False, "daily_limit": 10, "daily_time": "08:00",
     "sources": ["remotive", "remoteok", "himalayas", "jobicy", "weworkremotely", "arbeitnow", "itpro_lk", "lk_software"],
     "ai_search": False, "max_checks": 40, "cv_mode": "tailored", "mail": {}, "setup_done": False,
-    "when_closed": False, "check_updates": True,
+    "when_closed": False, "check_updates": True, "theme": "light",
 }
 
 
@@ -82,6 +82,7 @@ def save_settings(changes: dict) -> dict:
     s["max_checks"] = max(5, min(200, int(s["max_checks"])))
     if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(s["daily_time"])):
         s["daily_time"] = DEFAULTS["daily_time"]
+    s["theme"] = "dark" if s["theme"] == "dark" else "light"
     put("settings", s)
     return s
 
