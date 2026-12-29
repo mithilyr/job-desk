@@ -34,21 +34,13 @@ It runs on your own computer. It uses the AI you already have: a Claude or ChatG
 
 ## What it does
 
-```mermaid
-flowchart LR
-    A[Reads your CV] --> B[Asks what you want]
-    B --> C[Finds jobs every day]
-    C --> D[Writes an application]
-    D --> E[Sends it by email]
-    D --> F[Or gets it ready for a website]
-    E --> G[Reads the replies]
-    G --> H[Helps you prepare for the interview]
-```
-
-- **It knows you.** It reads your CV and asks you at least 26 questions.
-- **It finds jobs every day.** It looks at remote jobs from around the world, and jobs in Sri Lanka.
-- **It is honest.** It only uses facts from your CV. It checks every message for things that are not true.
-- **It keeps track.** It follows up, reads the replies, and tells you about tests and interviews.
+1. **It reads your CV** and copies the facts. You check them.
+2. **It asks what you want**, with at least 26 questions.
+3. **It finds jobs every day:** remote jobs from around the world, and jobs in Sri Lanka.
+4. **It checks each advert** against your rules, and tells you why it fits or not.
+5. **It writes an application** for each job that fits. It only uses your facts, and checks the message for things that are not true.
+6. **It sends the application** from your email. If the job needs a website form, it gets your message and CV ready for you.
+7. **It reads the replies**, follows up, and helps you prepare for interviews.
 
 **What it can't do:**
 
