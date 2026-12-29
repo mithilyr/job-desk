@@ -1,6 +1,6 @@
-"""Where openings come from. Only public feeds and APIs that invite reuse, each called at most four times a day.
+"""Where openings come from. Only public feeds and APIs that invite reuse, each checked at most four times a day.
 
-To add your country: write a function that yields `opening(...)` and list it in SOURCES.
+To add your country: write a function that takes the search rules and yields `opening(...)`, then list it in SOURCES.
 Set site_only=True when a board requires people to apply through its own pages.
 """
 
@@ -12,7 +12,7 @@ import socket
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
-from urllib.parse import urljoin, urlparse
+from urllib.parse import quote, urljoin, urlparse
 
 import httpx
 
@@ -72,40 +72,55 @@ def _get(url) -> httpx.Response:
     return r
 
 
-def remotive():
+LEVEL_WORDS = r"\b(junior|senior|entry[- ]level|associate|graduate|trainee|intern(ship)?|lead|assistant|mid[- ]level)\b"
+
+
+def search_terms(rules, limit=3) -> list[str]:
+    """The person's main job titles without the level, such as 'software engineer', for boards that can search."""
+    terms = []
+    for t in rules["titles"]:
+        t = " ".join(re.sub(LEVEL_WORDS, " ", t.lower()).split())
+        if t and t not in terms:
+            terms.append(t)
+    return terms[:limit]
+
+
+def remotive(rules):
     for j in _get("https://remotive.com/api/remote-jobs").json()["jobs"]:
         yield opening(j["title"], j["company_name"], j["url"], "Remotive", "Remote, " + (j.get("candidate_required_location") or "anywhere"),
                       j.get("job_type", ""), j.get("publication_date"), _pay(j.get("salary")) + j.get("description", ""))
 
 
-def remoteok():
+def remoteok(rules):
     for j in _get("https://remoteok.com/api").json():
         if j.get("position"):
             yield opening(j["position"], j.get("company", ""), j["url"], "Remote OK", "Remote, " + (j.get("location") or "anywhere"),
                           "", j.get("date"), j.get("description", ""))
 
 
-def himalayas():
-    cursor = ""
-    for _ in range(5):
-        page = _get("https://himalayas.app/jobs/api?limit=100" + (f"&cursor={cursor}" if cursor else "")).json()
-        for j in page["jobs"]:
-            yield opening(j["title"], j["companyName"], j["guid"], "Himalayas",
-                          "Remote, " + (", ".join(j.get("locationRestrictions") or []) or "anywhere"),
-                          j.get("employmentType", ""), j.get("pubDate"), j.get("description", ""))
-        cursor = page.get("nextCursor")
-        if not cursor:
-            return
+def himalayas(rules):
+    country = rules.get("country", "").upper()
+    where = f"&country={country}" if re.fullmatch("[A-Z]{2}", country) else "&worldwide=true"
+    for term in search_terms(rules):
+        for page in (1, 2):
+            found = _get(f"https://himalayas.app/jobs/api/search?q={quote(term)}{where}&page={page}").json()["jobs"]
+            for j in found:
+                yield opening(j["title"], j["companyName"], j["guid"], "Himalayas",
+                              "Remote, " + (", ".join(j.get("locationRestrictions") or []) or "anywhere"),
+                              j.get("employmentType", ""), j.get("pubDate"), j.get("description", ""))
+            if len(found) < 20:
+                break
 
 
-def jobicy():
+def jobicy(rules):
     # Jobicy asks that every application button goes to its own page, so these are never emailed.
-    for j in _get("https://jobicy.com/api/v2/remote-jobs?count=100").json()["jobs"]:
-        yield opening(j["jobTitle"], j["companyName"], j["url"], "Jobicy", "Remote, " + (j.get("jobGeo") or "anywhere"),
-                      ", ".join(j.get("jobType") or []), j.get("pubDate"), j.get("jobDescription", ""), site_only=True)
+    for term in search_terms(rules, 2):
+        for j in _get(f"https://jobicy.com/api/v2/remote-jobs?count=100&tag={quote(term)}").json().get("jobs", []):
+            yield opening(j["jobTitle"], j["companyName"], j["url"], "Jobicy", "Remote, " + (j.get("jobGeo") or "anywhere"),
+                          ", ".join(j.get("jobType") or []), j.get("pubDate"), j.get("jobDescription", ""), site_only=True)
 
 
-def weworkremotely():
+def weworkremotely(rules):
     # We Work Remotely asks that people apply through its own pages, so these are never emailed.
     raw = _get("https://weworkremotely.com/remote-jobs.rss").content
     if b"<!DOCTYPE" in raw[:2000] or b"<!ENTITY" in raw[:5000]:
@@ -119,19 +134,19 @@ def weworkremotely():
                           i.findtext("pubDate"), (i.findtext("description") or ""), site_only=True)
 
 
-def arbeitnow():
+def arbeitnow(rules):
     for j in _get("https://www.arbeitnow.com/api/job-board-api").json()["data"]:
         if j.get("remote"):
             yield opening(j["title"], j["company_name"], j["url"], "Arbeitnow", "Remote, " + (j.get("location") or "Germany"),
                           ", ".join(j.get("job_types") or []), j.get("created_at"), j.get("description", ""))
 
 
-def itpro_lk():
-    for j in _get("https://itpro.lk/api/v1/jobs").json():
+def itpro_lk(rules):
+    for j in _get("https://itpro.lk/api/v1/jobs?limit=100").json():
         yield opening(j["title"], j["company"], j["job_url"], "ITPro.lk", "Sri Lanka", "", j.get("created_on"), j.get("description", ""))
 
 
-def lk_software():
+def lk_software(rules):
     # A community list of links to Sri Lankan adverts. It has titles only, so the advert is opened on its own site.
     for j in _get("https://raw.githubusercontent.com/Senadeera-NK/sri-lanka-software-jobs/main/jobs.json").json():
         if j.get("source") == "XpressJobs":  # its terms are reported to forbid collecting its adverts
@@ -216,7 +231,7 @@ def ai_search(rules: dict):
         f"Titles: {', '.join(rules['titles'][:8])}\nPlaces: {', '.join(places[:8])}\n"
         "Prefer employers' own careers pages and adverts that show an email address for applications. "
         "Leave out LinkedIn, Indeed, Glassdoor and pages that need a sign-in. Give the exact page address of each advert.",
-        obj(adverts=arr(obj(role="s", company="s", url="s"))), web=True, timeout=600)
+        obj(adverts=arr(obj(role="s", company="s", place="s", url="s"))), web=True, timeout=600)
     for a in reply["adverts"][:12]:
         try:
             text = fetch_page(a["url"])
@@ -224,4 +239,4 @@ def ai_search(rules: dict):
             continue
         words = [w for w in re.findall(r"[a-z]{4,}", a["role"].lower())]
         if words and sum(w in text.lower() for w in words) >= len(words) / 2:
-            yield opening(a["role"], a["company"], a["url"], "AI web search", "", "", "", text)
+            yield opening(a["role"], a["company"], a["url"], "AI web search", a["place"], "", "", text)

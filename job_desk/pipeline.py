@@ -38,11 +38,11 @@ def find() -> int:
             continue
         last = fetched.get(key, "")
         if last and datetime.now() - datetime.fromisoformat(last) < timedelta(hours=6):
-            continue  # the boards ask for at most four calls a day
+            continue  # the boards ask not to be checked more than about four times a day
         name, _, load = sources.SOURCES[key]
         progress(f"Looking at {name}")
         try:
-            new += sum(keep(j, rules) for j in load())
+            new += sum(keep(j, rules) for j in load(rules))
             fetched[key] = db.now()
         except Exception as e:  # one broken board must not stop the others
             db.log("problem", f"{name} could not be read today ({type(e).__name__}).")
@@ -83,6 +83,12 @@ COMMON = {"of", "and", "the", "in", "for", "to", "junior", "senior", "lead", "in
 
 # ---------- choose ----------
 
+def open_to_them(j, rules) -> bool:
+    """False when a remote advert's place names only other countries. Those are read last, not dropped."""
+    place, regions = j["place"].lower(), rules.get("remote_regions") or []
+    return not place.startswith("remote, ") or not regions or any(has(r, place) for r in [*regions, "anywhere", "worldwide"])
+
+
 MATCH = obj(jobs=arr(obj(
     id="s", fits="b", score="i", why="s", watch="s", years_required="i?", missing="s[]", extra_demands="s[]", scam_signs="s",
     closed="b", deadline="s", apply_email="s")))
@@ -90,7 +96,8 @@ MATCH = obj(jobs=arr(obj(
 
 def choose(only=None) -> int:
     rules, facts = db.get("rules"), cv.facts_text(db.get("facts"))
-    todo = [only] if only else db.jobs("stage='new' AND score IS NULL", order="(posted='') , posted DESC")[:db.settings()["max_checks"]]
+    todo = [only] if only else db.jobs("stage='new' AND score IS NULL", order="(posted='') , posted DESC")
+    todo = sorted(todo, key=lambda j: not open_to_them(j, rules))[:db.settings()["max_checks"]]  # keeps the newest first within each half
     good = 0
     for n in range(0, len(todo), 6):
         batch = todo[n:n + 6]
@@ -102,7 +109,8 @@ def choose(only=None) -> int:
             "that rule isn't broken: say so in watch.\n"
             "- score 0 to 100: how well the facts cover what the advert asks for. Be strict.\n"
             "- why: one plain sentence for the person. watch: one sentence on the biggest gap or doubt, or empty.\n"
-            "- years_required: the minimum years of experience the advert demands, or null if it gives none.\n"
+            "- years_required: the minimum years of experience the advert demands, or null if it gives none. "
+            "An advert asking for 2 to 4 years demands 2, which is fine for someone whose limit is 2.\n"
             "- missing: required skills that are not in the facts. extra_demands: things to send other than a CV and a message "
             "(transcript, portfolio, test, video, referees, ID).\n"
             "- scam_signs: say why if it asks for money, bank or ID details up front, or hides who is hiring; else empty.\n"
@@ -134,6 +142,8 @@ def judge(j, r, rules) -> bool:
     if r["scam_signs"].strip():
         fits, note = False, "Possible scam: " + r["scam_signs"][:200]
     score = max(0, min(100, r["score"]))
+    if fits and score < 40:
+        note = "It breaks no rule, but too little of your experience matches."
     good = fits and score >= 40
     stage = "skipped" if not good else "new" if len(j["ad"]) >= FULL_ADVERT else "site"
     if stage == "site":
@@ -454,7 +464,7 @@ def run() -> str:
         written = step("Writing", prepare_all) or {}
         sent = step("Sending", send_all)
         followed = step("Follow-ups", follow_up)
-        parts = [f"{found or 0} new adverts", f"{good or 0} fit", f"{sent or 0} sent", f"{written.get('site', 0)} ready to apply on a website"]
+        parts = [f"{found or 0} new adverts", f"{good or 0} fit you", f"{sent or 0} sent", f"{written.get('site', 0)} ready to apply on a website"]
         if replies:
             parts.append(f"{replies} replies")
         if followed:

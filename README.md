@@ -82,7 +82,7 @@ Everything is in one SQLite database on your computer. There is no Job Desk serv
 | macOS | `~/Library/Application Support/JobDesk` |
 | Linux | `~/.local/share/job-desk` |
 
-Passwords and API keys go in your system's own credential store, not in the database. Settings has buttons to download a copy of your data or erase it.
+Passwords and API keys go in your system's own credential store, not in the database. Settings has buttons to save a copy of your data or erase it.
 
 **What leaves your computer:** your CV facts, your answers, the adverts, and replies from employers you applied to go to the AI you chose, under that company's privacy terms. With Ollama or LM Studio they stay on your computer. Applications go to employers from your own mailbox.
 
@@ -114,9 +114,9 @@ These rules belong to each company and can change, so check them if you're unsur
 | [Jobicy](https://jobicy.com), [We Work Remotely](https://weworkremotely.com) | Remote jobs, applied to on their own sites |
 | [ITPro.lk](https://itpro.lk) | IT jobs in Sri Lanka |
 | [sri-lanka-software-jobs](https://github.com/Senadeera-NK/sri-lanka-software-jobs) | Links to software jobs in Sri Lanka |
-| AI web search (off at first, needs a Claude or ChatGPT subscription) | Employers' own careers pages |
+| AI web search (needs a Claude or ChatGPT subscription; you choose during setup) | Employers' own careers pages |
 
-The Sri Lankan sources are mostly IT jobs. For other fields, turn on AI web search or paste adverts in. Want your country added? See [CONTRIBUTING.md](CONTRIBUTING.md): a source is one short function.
+The Sri Lankan sources are mostly IT jobs. For other fields, keep AI web search on, or paste adverts in. Want your country added? See [CONTRIBUTING.md](CONTRIBUTING.md): a source is one short function.
 
 ## For developers
 

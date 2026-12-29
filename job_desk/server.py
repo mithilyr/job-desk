@@ -1,14 +1,17 @@
 """The local web server behind the window. It listens on this computer only and needs a one-time token."""
 
 import json
+import os
 import secrets as pysecrets
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 from urllib.parse import unquote
 
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, cv, db, interview, llm, mailer, pipeline, secrets, sources
@@ -55,6 +58,14 @@ def need_job(job_id) -> dict:
     return j
 
 
+def show_file(path: Path):
+    """Open a file in the person's own PDF viewer. The app's window can't show PDFs, and other browsers have no access to this server."""
+    if sys.platform == "win32":
+        os.startfile(path)
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 # ---------- overall ----------
 
 @app.get("/api/state")
@@ -99,10 +110,13 @@ def get_updates():
     return db.updates()
 
 
-@app.get("/api/export")
+@app.post("/api/export")
 def export():
     data = {"facts": db.get("facts"), "rules": db.get("rules"), "answers": db.answers(), "jobs": db.jobs(), "updates": db.updates(5000)}
-    return JSONResponse(data, headers={"Content-Disposition": 'attachment; filename="job-desk-export.json"'})
+    folder = Path.home() / "Downloads"
+    path = (folder if folder.is_dir() else Path.home()) / f"job-desk-copy-{db.today()}.json"
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
+    return {"path": str(path)}
 
 
 @app.post("/api/erase")
@@ -181,14 +195,15 @@ def put_facts(facts: dict = Body(...)):
     return facts
 
 
-@app.get("/api/facts/preview")
+@app.post("/api/facts/preview")
 def preview_cv():
     facts = db.get("facts")
     if not facts:
         raise HTTPException(404, "Add your CV first.")
     path = db.data_dir() / "cvs" / "preview" / "CV.pdf"
     cv.build(facts, {}, path)
-    return FileResponse(path, media_type="application/pdf")
+    show_file(path)
+    return {}
 
 
 @app.get("/api/questions")
@@ -232,6 +247,7 @@ def make_rules():
 
 @app.put("/api/rules")
 def put_rules(rules: dict = Body(...)):
+    rules = {"country": "", "remote_regions": [], **rules}  # rules saved by 0.1.0 don't have these
     llm.check(rules, interview.RULES, "rules")
     if not rules["titles"]:
         raise HTTPException(400, "Add at least one job title.")
@@ -244,8 +260,12 @@ def set_mail(body: dict = Body(...)):
     preset = mailer.PRESETS.get(body.get("preset"), mailer.PRESETS["other"])
     m = {"preset": body.get("preset", "other"), "address": str(body["address"]).strip().lower(), "smtp": preset["smtp"] or str(body.get("smtp", "")).strip(),
          "smtp_port": int(preset["smtp_port"] if preset["smtp"] else body.get("smtp_port") or 465), "imap": preset["imap"] or str(body.get("imap", "")).strip()}
-    if not sources.EMAIL.fullmatch(m["address"]) or not m["smtp"] or not m["imap"]:
-        raise HTTPException(400, "Fill in your address and the server names.")
+    if not sources.EMAIL.fullmatch(m["address"]):
+        raise HTTPException(400, "Type your full email address first.")
+    if not str(body.get("password", "")).strip():
+        raise HTTPException(400, "Paste the app password first.")
+    if not m["smtp"] or not m["imap"]:
+        raise HTTPException(400, "Fill in the SMTP and IMAP server names.")
     old = secrets.get("mail")
     saved = secrets.put("mail", str(body["password"]).replace(" ", "") if body.get("preset") == "gmail" else str(body["password"]))
     try:
@@ -268,7 +288,8 @@ def drop_mail():
 def finish(body: dict = Body(...)):
     if not (db.settings()["provider"] and db.get("facts") and db.get("rules")):
         raise HTTPException(400, "The setup isn't complete yet.")
-    db.save_settings({"setup_done": True, "auto_send": bool(body.get("auto_send", True)), "daily_limit": body.get("daily_limit", 10)})
+    db.save_settings({"setup_done": True, "auto_send": bool(body.get("auto_send", True)), "daily_limit": body.get("daily_limit", 10),
+                      "ai_search": bool(body.get("ai_search")) and llm.can_search()})
     return start_run()
 
 
@@ -293,14 +314,6 @@ def get_job(job_id: str):
     return j
 
 
-@app.get("/api/jobs/{job_id}/cv")
-def get_cv(job_id: str):
-    j = need_job(job_id)
-    if not j["cv_file"] or not Path(j["cv_file"]).is_file():
-        raise HTTPException(404, "No CV has been made for this job yet.")
-    return FileResponse(j["cv_file"], media_type="application/pdf", filename=Path(j["cv_file"]).name, content_disposition_type="inline")
-
-
 @app.post("/api/jobs")
 def add_job(body: dict = Body(...)):
     text, url = str(body.get("text", "")).strip(), sources.web_url(body.get("url"))
@@ -318,7 +331,12 @@ def add_job(body: dict = Body(...)):
 @app.post("/api/jobs/{job_id}/{action}")
 def act(job_id: str, action: str, body: dict = Body(default={})):
     j = need_job(job_id)
-    if action == "prepare":
+    if action in ("open-cv", "show-cv"):
+        if not j["cv_file"] or not Path(j["cv_file"]).is_file():
+            raise HTTPException(404, "No CV has been made for this job yet.")
+        # show-cv opens the folder, so the file can be attached on an employer's website
+        show_file(Path(j["cv_file"]) if action == "open-cv" else Path(j["cv_file"]).parent)
+    elif action == "prepare":
         if j["stage"] in pipeline.APPLIED or j["stage"] in ("sending", "unclear"):
             raise HTTPException(400, "This one has already been sent.")
         pipeline.prepare(j)

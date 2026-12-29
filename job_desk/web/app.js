@@ -141,7 +141,7 @@ async function stepFacts(go) {
   if (!f) return stepCV(go);
   return h("div.stack", null, h("h1", null, "Check your facts"), h("p.soft", null, "Fix anything that's wrong. Applications can only use what is written here."), factsForm(f),
     h("div.row", null, act("These are right", async () => { await api("facts", "PUT", f); if (!(await api("questions")).length) await api("questions", "POST"); step = "questions"; qAt = 0; await load(); }, { main: true, busy: "Writing your questions, about a minute" }),
-      h("a.btn", { href: "/api/facts/preview", target: "_blank" }, "See it as a CV")));
+      act("See it as a CV", async () => { await api("facts", "PUT", f); await api("facts/preview", "POST"); }, { busy: "Opening" })));
 }
 
 let qAt = null;
@@ -171,13 +171,14 @@ function stepQuestions(qs, go) {
 }
 
 function rulesForm(r) {
+  r.remote_regions ||= [];
   const list = (k, label, help) => field(label, h("textarea", { rows: Math.min(12, Math.max(2, r[k].length + 1)), value: r[k].join("\n"), oninput: e => (r[k] = lines(e.target.value)) }), help);
   const text = (k, label) => field(label, h("textarea", { rows: 2, value: r[k], oninput: e => (r[k] = e.target.value) }));
   const tick = (k, label) => h("label.check", null, h("input", { type: "checkbox", checked: r[k], onchange: e => (r[k] = e.target.checked) }), label);
   return h("div.stack", null,
     h("div.card.stack", null, list("rules", "Your rules, one per line", "Every advert is checked against these."), list("titles", "Job titles to look for")),
     h("div.card.stack", null, h("div.cols", null, list("keywords", "Words that suit you"), list("exclude", "Words in a title that rule it out")),
-      h("div.cols", null, list("places", "Places you can work"), field("Most years of experience asked for", h("input", { type: "number", min: 0, max: 40, value: r.max_years, oninput: e => (r.max_years = Number(e.target.value) || 0) }))),
+      h("div.cols", null, list("places", "Places you can work"), list("remote_regions", "Names a remote job may use for where you are"), field("Most years of experience asked for", h("input", { type: "number", min: 0, max: 40, value: r.max_years, oninput: e => (r.max_years = Number(e.target.value) || 0) }))),
       h("div.row", null, tick("remote_ok", "Remote jobs"), tick("onsite_ok", "On-site jobs")),
       h("div.cols", null, list("avoid_companies", "Companies never to contact"), list("dream_companies", "Companies you'd love"))),
     h("div.card.stack", null, text("availability", "What to say about when you can start"), text("pay_say", "What to say about pay"), text("tone", "How messages should sound")));
@@ -217,14 +218,15 @@ const stepMail = go => h("div.stack", null, h("h1", null, "Connect your email"),
 
 function stepStart() {
   const mail = S.settings.mail.address;
-  const limit = h("input", { type: "number", min: 1, max: 25, value: S.settings.daily_limit }), auto = h("input", { type: "checkbox", checked: S.settings.auto_send });
+  const limit = h("input", { type: "number", min: 1, max: 25, value: S.settings.daily_limit }), auto = h("input", { type: "checkbox", checked: S.settings.auto_send }), search = h("input", { type: "checkbox", checked: true });
   return h("div.stack", null, h("h1", null, "Ready to start"),
     mail ? h("div.notice.stack.tight", null, h("h3", null, "Applications will be sent automatically"),
       h("p", null, `Job Desk will email employers from ${mail} without asking you each time. It only writes to addresses printed in an advert, only uses your facts, and stops at your daily limit. You can pause it on the Overview page at any time.`))
       : h("div.notice", null, "Your email isn't connected, so nothing will be sent. Job Desk will find jobs and write applications for you to send."),
-    h("div.card.stack", null, mail ? h("label.check", null, auto, "Send automatically. Turn this off to approve each one yourself.") : null, field("Most applications to email in one day", limit),
+    h("div.card.stack", null, mail ? h("label.check", null, auto, "Send automatically. Turn this off to approve each one yourself.") : null, mail ? field("Most applications to email in one day", limit) : null,
+      S.can_search ? h("label.check", null, search, h("span", null, "Let my AI search the web too", h("div.small.soft", null, "Finds adverts on employers' own sites, which often give an email address. Only your job titles and places are sent. It uses more of your plan."))) : null,
       h("p.soft", null, "Many adverts can only be answered on the employer's website. For those, your message and CV are prepared and you press apply on their page.")),
-    h("div.row", null, act("Start finding jobs", async () => { await api("finish", "POST", { auto_send: auto.checked, daily_limit: Number(limit.value) }); step = null; page = "overview"; await load(); }, { main: true })));
+    h("div.row", null, act("Start finding jobs", async () => { await api("finish", "POST", { auto_send: auto.checked, daily_limit: Number(limit.value), ai_search: search.checked }); step = null; page = "overview"; await load(); }, { main: true })));
 }
 
 // ---------- the desk ----------
@@ -265,10 +267,10 @@ function overview() {
       stat("Tests", n(j => j.stage === "test"), "to finish", () => { filter.app = "test"; show("applications"); }), stat("Interviews", n(j => j.stage === "interview"), "to prepare for", () => { filter.app = "interview"; show("applications"); }), stat("Offers", n(j => j.stage === "offer"), "to decide on", () => { filter.app = "offer"; show("applications"); })),
     next.length ? h("div.stack", null, h("h2", null, "Coming up"), jobList(next, "")) : null,
     h("div.cols", null, h("div.card.stack", null, h("h2", null, "Where they stand"),
-      live.length ? h("div.dots", { role: "img", "aria-label": "One square for each job" }, groups.flatMap(([g]) => inGroup(g).slice(0, 150).map(() => h("i.c-" + g)))) : h("p.soft", null, "Your first check fills this in."),
+      live.length ? h("div.dots", { role: "img", "aria-label": "One square for each job" }, groups.flatMap(([g]) => inGroup(g).slice(0, 150).map(() => h("i.c-" + g)))) : h("p.soft", null, S.last_run ? "Nothing open yet." : "Your first check fills this in."),
       h("div.key", null, groups.map(([g, l]) => h("div", null, h("i.dot.c-" + g), l, h("b", null, String(inGroup(g).length)))))),
       h("div.card.stack", null, h("h2", null, "How far they got"), applied.length ? h("div.flow", null, [["Applied", 0], ["Test or later", 1], ["Interview", 2], ["Offer", 3]].map(([l, p]) => h("div", null, l, h("div.bar", null, h("i", { width: `${(100 * reached(p)) / applied.length}%` })), String(reached(p))))) : h("p.soft", null, "Nothing has been sent yet."))),
-    h("div.stack", null, h("h2", null, "Best open matches"), jobList(jobs.filter(j => ["new", "ready", "held", "site"].includes(j.stage) && j.score !== null).sort((a, b) => b.score - a.score).slice(0, 5), "No matches yet."))];
+    h("div.stack", null, h("h2", null, "Best open matches"), jobList(jobs.filter(j => ["new", "ready", "held", "site"].includes(j.stage) && j.score !== null).sort((a, b) => b.score - a.score).slice(0, 5), jobs.length && !S.run.running ? h("span", null, "None of the adverts read so far fit your rules. ", h("button.plain", { onclick: () => { filter.open = "skipped"; show("openings"); } }, "See why each was skipped"), " or loosen a rule in My profile.") : "No matches yet."))];
 }
 
 const yourPart = () => [h("h1", null, "Needs you"), h("p.soft", null, "Most of these can only be answered on the employer's website. Your message and CV are ready: open one, copy, attach, apply."), jobList(yours().sort((a, b) => b.score - a.score), "Nothing needs you right now.")];
@@ -303,15 +305,15 @@ async function jobPage() {
       j.missing.length ? h("p.small", null, "Not in your facts: " + j.missing.join(", ")) : null, j.demands.length ? h("p.small", null, "Also asks for: " + j.demands.join(", ")) : null),
     b ? h("div.card.stack", null, h("h2", null, "Interview brief"), h("p", null, b.company), ul("Check before you go", b.check), ul("Likely topics", b.topics), ul("Stories to tell", b.stories), ul("Questions to ask", b.questions)) : null,
     j.message ? h("div.card.stack", null, h("h2", null, applied ? "What was sent" : "Your application"), field("Subject", subject), field("Message", message),
-      h("div.row", null, j.has_cv ? h("a.btn", { href: `/api/jobs/${j.id}/cv`, target: "_blank" }, "Open the CV") : null,
+      h("div.row", null, j.has_cv ? act("Open the CV", () => api(`jobs/${j.id}/open-cv`, "POST"), { busy: "Opening" }) : null, j.has_cv ? act("Show the CV file", () => api(`jobs/${j.id}/show-cv`, "POST"), { busy: "Opening" }) : null,
         h("button", { type: "button", onclick: () => navigator.clipboard.writeText(message.value).then(() => toast("Message copied."), () => { message.select(); toast("Press Ctrl+C to copy."); }) }, "Copy message"),
         editable ? act("Save changes", async () => { await save(); toast("Saved."); }) : null)) : null,
     j.message && editable && j.blocked && j.stage !== "site" ? h("p.soft", null, "This can't be emailed: " + j.blocked) : null,
     h("div.row", null,
       j.message && editable && !j.blocked ? act(`Send to ${j.email}`, async () => { await save(); await did("send"); toast("Sent."); }, { main: true, busy: "Sending" }) : null,
       j.stage === "site" && j.url ? h("a.btn", { href: j.url, style: "background:var(--dark);color:var(--on-dark)" }, "Apply on their site") : null,
-      ["new", "ready", "held", "site", "unclear"].includes(j.stage) ? act("I applied", () => did("applied")) : null, j.stage === "unclear" ? act("It wasn't sent", () => did("not-sent")) : null,
       ["new", "ready", "held", "site"].includes(j.stage) ? act(j.message ? "Write it again" : "Write my application", () => did("prepare"), { main: !j.message, busy: "Writing, about a minute" }) : null,
+      ["new", "ready", "held", "site", "unclear"].includes(j.stage) ? act("I applied", () => did("applied")) : null, j.stage === "unclear" ? act("It wasn't sent", () => did("not-sent")) : null,
       ["new", "ready", "held", "site"].includes(j.stage) ? act("Not for me", () => did("skip"), { plain: true }) : null, j.stage === "skipped" ? act("Bring it back", () => did("restore")) : null,
       applied && !b ? act("Prepare an interview brief", () => did("brief"), { busy: "Preparing, a few minutes" }) : null),
     applied ? h("div.card", null, field("Where it stands", h("select", { onchange: e => did("stage", { stage: e.target.value }).catch(x => toast(x.message)) }, ["applied", "test", "interview", "offer", "rejected", "closed"].map(s => h("option", { value: s, selected: s === j.stage }, STAGE[s]))))) : null,
@@ -333,7 +335,7 @@ function addPage() {
 async function profile() {
   const f = await api("facts"), r = await api("rules"), qs = await api("questions");
   return [h("h1", null, "My profile"), h("h2", null, "What I look for"), rulesForm(r), h("div", null, act("Save my rules", async () => { await api("rules", "PUT", r); toast("Saved. The next check uses them."); }, { main: true })),
-    h("h2", null, "My facts"), factsForm(f), h("div.row", null, act("Save my facts", async () => { await api("facts", "PUT", f); toast("Saved."); }, { main: true }), h("a.btn", { href: "/api/facts/preview", target: "_blank" }, "See it as a CV")),
+    h("h2", null, "My facts"), factsForm(f), h("div.row", null, act("Save my facts", async () => { await api("facts", "PUT", f); toast("Saved."); }, { main: true }), act("See it as a CV", async () => { await api("facts", "PUT", f); await api("facts/preview", "POST"); }, { busy: "Opening" })),
     h("details.card", null, h("summary", null, `My ${qs.length} answers`), h("div.stack", { style: "padding-top:14px" }, qs.map(q => { const t = h("textarea", { rows: 2, value: q.answer || "", onchange: () => api("answer", "POST", { id: q.id, answer: t.value }).then(() => toast("Saved."), e => toast(e.message)) }); return field(q.question, t); }),
       act("Rebuild my rules from these answers", async () => { await api("rules", "POST"); toast("Your rules are rebuilt."); await load(); }, { busy: "Thinking, about a minute" })))];
 }
@@ -350,14 +352,17 @@ function settings() {
       S.can_search ? tick("Also let my AI search the web", s.ai_search, v => ({ ai_search: v }), "Finds adverts on employers' own sites. Only your job titles and places are sent, and it uses more of your plan.") : h("p.small.soft", null, "Web search by AI needs a Claude or ChatGPT subscription.")),
     h("div.card.stack", null, h("h2", null, "Email"), s.mail.address ? h("div.row.between", null, h("p", null, "Connected: " + s.mail.address), act("Disconnect", async () => { await api("mail", "DELETE"); await load(); })) : mailForm(load)),
     h("details.card", null, h("summary", null, "AI: " + (S.providers.find(p => p.id === s.provider.id) || {}).name), h("div", { style: "padding-top:14px" }, providerForm(load))),
-    h("div.card.stack", null, h("h2", null, "Your data"), h("p.soft", null, "Everything is in one database on this computer."), h("div.row", null, h("a.btn", { href: "/api/export" }, "Download a copy")),
+    h("div.card.stack", null, h("h2", null, "Your data"), h("p.soft", null, "Everything is in one database on this computer."), h("div.row", null, act("Save a copy", async () => { const r = await api("export", "POST"); toast("Saved to " + r.path); })),
       field("Erase everything", erase), h("div", null, act("Erase", async () => { if (erase.value !== "ERASE") throw new Error("Type ERASE in capitals first."); await api("erase", "POST"); step = null; qAt = null; await load(); })))];
 }
 
 const PAGES = { overview: ["Overview", overview], yours: ["Needs you", yourPart], openings: ["Openings", openings], applications: ["Applications", applications], updates: ["Updates", updates], add: ["Add a job", addPage], profile: ["My profile", profile], settings: ["Settings", settings], job: [null, jobPage] };
 
 let shown = "";
+let place = "";
 async function load() {
+  const here = page + openId + step + qAt;
+  if (here !== place) { place = here; document.getElementById("toast").textContent = ""; }
   S = await api("state");
   if (!S.settings.setup_done) return setup();
   jobs = await api("jobs");

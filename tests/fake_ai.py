@@ -15,7 +15,7 @@ FACTS = {
 }
 RULES = {
     "titles": ["Data Analyst", "Junior Data Analyst", "Reporting Analyst"], "keywords": ["sql", "power bi", "python", "excel", "reporting"], "exclude": ["senior", "lead"],
-    "places": ["Kandy", "Colombo"], "remote_ok": True, "onsite_ok": True, "max_years": 2, "avoid_companies": ["Example Stores"], "dream_companies": [],
+    "places": ["Kandy", "Colombo"], "remote_ok": True, "onsite_ok": True, "max_years": 2, "country": "LK", "remote_regions": ["Sri Lanka", "Asia", "APAC", "worldwide"], "avoid_companies": ["Example Stores"], "dream_companies": [],
     "rules": ["The work must be mainly data analysis.", "No unpaid roles."], "tone": "Short and plain. Never oversell.", "pay_say": "Negotiable", "availability": "I can start in one month.",
 }
 MESSAGE = ("Dear team,\n\nI'm applying for the Data Analyst role. As an intern at Example Stores I built a weekly sales report in SQL and Power BI for 12 shops, "

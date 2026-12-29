@@ -55,8 +55,8 @@ def open_app(use_browser):
         try:
             import webview
             webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
-            webview.settings["ALLOW_DOWNLOADS"] = True
-            webview.create_window("Job Desk", url, width=1280, height=860, min_size=(400, 560))
+            webview.create_window("Job Desk", url, width=1280, height=860, min_size=(400, 560),
+                                  text_select=True, background_color="#f0efea")
             webview.start()
             return
         except Exception as e:  # no window toolkit (common on Linux): the browser works the same

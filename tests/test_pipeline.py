@@ -183,3 +183,48 @@ def test_dates_and_text():
     assert sources.day([2026, 12, 26, 0, 0]) == "2026-12-26" and sources.day("1798549550") == "2026-12-29" and sources.day("Mon, 28 Dec 2026 12:40:32 +0000") == "2026-12-28"
     assert sources.day("soon") == "" and sources.web_url("javascript:alert(1)") == ""
     assert sources.strip_html("<p>A &amp; B</p><script>x</script><ul><li>C</li></ul>") == "A & B\n- C"
+
+
+def test_boards_are_searched_by_title_and_country(monkeypatch):
+    asked = []
+
+    class Reply:
+        def json(self):
+            return {"jobs": []}
+    monkeypatch.setattr(sources, "_get", lambda url: asked.append(url) or Reply())
+    assert sources.search_terms(fake_ai.RULES) == ["data analyst", "reporting analyst"]
+    list(sources.himalayas(fake_ai.RULES))
+    assert "q=data%20analyst&country=LK" in asked[0] and len(asked) == 2
+    asked.clear()
+    list(sources.himalayas({**fake_ai.RULES, "country": ""}))
+    assert "worldwide=true" in asked[0]
+
+
+def test_jobs_limited_to_other_countries_are_read_last(desk):
+    def ok(place):
+        return pipeline.open_to_them({"place": place}, fake_ai.RULES)
+    assert ok("Remote, anywhere") and ok("Remote, Asia, Europe") and ok("Kandy") and not ok("Remote, USA Only")
+    db.save_settings({"max_checks": 5})
+    for n in range(6):
+        desk.add(company=f"US {n}", place="Remote, USA Only")
+    here = desk.add(company="Open", place="Remote, worldwide")
+    pipeline.choose()
+    assert db.job(here)["score"] is not None
+
+
+def test_people_elsewhere_start_without_sri_lankan_boards(desk, monkeypatch):
+    db.save_settings({"sources": ["remotive", "itpro_lk"]})
+    interview.make_rules()
+    assert "itpro_lk" in db.settings()["sources"]
+    monkeypatch.setattr(fake_ai, "RULES", {**fake_ai.RULES, "country": "DE"})
+    interview.make_rules()
+    assert db.settings()["sources"] == ["remotive"]
+
+
+def test_web_search_results_are_checked_on_the_real_page(desk, monkeypatch):
+    found = {"adverts": [{"role": "Data Analyst", "company": "Real Ltd", "place": "Colombo", "url": "https://real.example/1"},
+                         {"role": "Data Analyst", "company": "Made Up Ltd", "place": "", "url": "https://fake.example/2"}]}
+    monkeypatch.setattr(sources.llm, "ask", lambda task, schema, web=False, timeout=0: found)
+    monkeypatch.setattr(sources, "fetch_page", lambda url: "We need a data analyst." if "real" in url else "Page not found")
+    out = list(sources.ai_search(fake_ai.RULES))
+    assert [(j["company"], j["place"]) for j in out] == [("Real Ltd", "Colombo")]

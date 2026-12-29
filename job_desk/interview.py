@@ -78,7 +78,7 @@ def transcript() -> str:
 
 
 RULES = obj(titles="s[]", keywords="s[]", exclude="s[]", places="s[]", remote_ok="b", onsite_ok="b", max_years="i",
-            avoid_companies="s[]", dream_companies="s[]", rules="s[]", tone="s", pay_say="s", availability="s")
+            country="s", remote_regions="s[]", avoid_companies="s[]", dream_companies="s[]", rules="s[]", tone="s", pay_say="s", availability="s")
 
 
 def make_rules() -> dict:
@@ -89,9 +89,14 @@ def make_rules() -> dict:
         "- keywords: 8 to 25 single words or short phrases that appear in adverts they'd want.\n"
         "- exclude: words in a job title that always rule it out (for example 'senior' if they want entry level).\n"
         "- places: where they can work on-site. max_years: the most experience an advert may ask for.\n"
-        "- rules: 6 to 15 short sentences a careful assistant can check an advert against, covering every firm answer.\n"
+        "- country: the two-letter code of the country they live in, or empty. remote_regions: every word a remote advert might use for a place "
+        "that includes them: their country and its short forms, their continent and region (such as Asia or APAC), and 'anywhere', 'worldwide', 'global'.\n"
+        "- rules: 6 to 15 short sentences a careful assistant can check an advert against, covering every firm answer. "
+        "Write them to the person as 'you', and never guess their gender.\n"
         "- tone: one or two sentences on how messages should sound, always including: never oversell.\n"
         "- pay_say: the exact words to use when asked about pay, or empty. availability: one sentence for messages.\n"
         "The person's answers win over the CV.\n\n" + transcript(), RULES)
+    if rules["country"].upper() not in ("", "LK"):  # the Sri Lankan boards help only people there; Settings can turn them back on
+        db.save_settings({"sources": [s for s in db.settings()["sources"] if s not in ("itpro_lk", "lk_software")]})
     db.put("rules", rules)
     return rules
