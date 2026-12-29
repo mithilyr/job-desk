@@ -140,11 +140,13 @@ def inbox(days: int, wanted) -> list[dict]:
         months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
         d = datetime.now() - timedelta(days=days)
         _, ids = box.search(None, f'(SINCE "{d.day:02d}-{months[d.month - 1]}-{d.year}")')
-        for n in ids[0].split()[-600:]:
-            _, data = box.fetch(n, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE MESSAGE-ID IN-REPLY-TO REFERENCES)])")
-            if not data or not isinstance(data[0], tuple):
-                continue
-            h = email.message_from_bytes(data[0][1], policy=email.policy.default)
+        ids, heads = ids[0].split()[-600:], []
+        for i in range(0, len(ids), 200):  # many at once: one request per message takes minutes on a busy inbox
+            _, data = box.fetch(b",".join(ids[i:i + 200]).decode(),
+                                "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE MESSAGE-ID IN-REPLY-TO REFERENCES)])")
+            heads += [(d[0].split()[0].decode(), d[1]) for d in data if isinstance(d, tuple)]
+        for n, raw in heads:
+            h = email.message_from_bytes(raw, policy=email.policy.default)
             head = {"id": str(h.get("Message-ID", "")).strip(), "from": parseaddr(str(h.get("From", "")))[1].lower(),
                     "subject": str(h.get("Subject", "")), "date": str(h.get("Date", "")),
                     "refs": f"{h.get('In-Reply-To', '')} {h.get('References', '')}"}
