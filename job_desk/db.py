@@ -42,6 +42,11 @@ def connect():
 def init():
     with connect() as con:
         con.executescript((Path(__file__).parent / "schema.sql").read_text("utf-8"))
+    saved = get("settings")
+    if saved and not get("has_lk_employers"):  # added in 0.3.0: switch it on for people who already use the Sri Lankan sources
+        if "itpro_lk" in saved.get("sources", []) and "lk_employers" not in saved["sources"]:
+            put("settings", {**saved, "sources": [*saved["sources"], "lk_employers"]})
+    put("has_lk_employers", True)
 
 
 def now() -> str:
@@ -66,7 +71,7 @@ def put(key, value):
 
 DEFAULTS = {
     "provider": {}, "auto_send": True, "paused": False, "daily_limit": 10, "daily_time": "08:00",
-    "sources": ["remotive", "remoteok", "himalayas", "jobicy", "weworkremotely", "arbeitnow", "itpro_lk", "lk_software"],
+    "sources": ["remotive", "remoteok", "himalayas", "jobicy", "weworkremotely", "arbeitnow", "itpro_lk", "lk_employers", "lk_software"],
     "ai_search": False, "max_checks": 40, "cv_mode": "tailored", "mail": {}, "setup_done": False,
     "when_closed": False, "check_updates": True, "theme": "light",
 }

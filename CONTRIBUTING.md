@@ -21,6 +21,10 @@ Set `JOB_DESK_HOME` to an empty folder while you develop, so you never touch you
 3. If the site asks people to apply through its own pages, set `site_only=True`.
 4. Say in the pull request where the site's terms are.
 
+## Add a Sri Lankan employer
+
+If the company's careers page is on SmartRecruiters, Lever or Greenhouse, add its short name to `LK_EMPLOYERS` in `job_desk/sources.py`. That is all.
+
 ## Rules that must stay true
 
 - Only `pipeline.why_not` decides whether an email may be sent. New sending code goes through it.

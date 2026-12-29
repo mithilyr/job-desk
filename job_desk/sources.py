@@ -155,12 +155,67 @@ def lk_software(rules):
                       j.get("datePosted"), j.get("description", ""), site_only=True)
 
 
+# Employers with jobs in Sri Lanka whose careers pages run on services with public, documented feeds of open jobs.
+# To add one: find the company's short name in the address of its careers page.
+LK_EMPLOYERS = {
+    "smartrecruiters": {"IFS1": "IFS", "Q4US": "Q4", "Navitas": "Navitas", "BoschGroup": "Bosch"},
+    "lever": {"dijital-team-pty-ltd": "Dijital Team", "freebalance.com": "FreeBalance", "weloglobal": "Welo Global", "rws": "RWS TrainAI"},
+    "greenhouse": {"infuse": "INFUSE"},
+}
+
+
+def _in_lk(text) -> bool:
+    return "sri lanka" in text.lower() or "colombo" in text.lower()
+
+
+def _smartrecruiters(name, company):
+    # The list has no advert text, so `more` fetches it, and only for jobs whose title fits.
+    base = f"https://api.smartrecruiters.com/v1/companies/{name}/postings"
+    for j in _get(f"{base}?country=lk&limit=100").json()["content"]:
+        def more(link=f"{base}/{j['id']}"):
+            parts = _get(link).json()["jobAd"]["sections"]
+            return "\n".join(parts[k].get("text") or "" for k in ("jobDescription", "qualifications", "additionalInformation") if parts.get(k))
+        yield opening(j["name"], company, f"https://jobs.smartrecruiters.com/{name}/{j['id']}", f"{company} careers", f"{j['location'].get('city') or ''}, Sri Lanka".lstrip(", "),
+                      (j.get("typeOfEmployment") or {}).get("label", ""), j.get("releasedDate"), site_only=True) | {"more": more}
+
+
+def _lever(name, company):
+    for j in _get(f"https://api.lever.co/v0/postings/{name}?mode=json").json():
+        kind = j.get("categories") or {}
+        if j.get("country") == "LK" or _in_lk(kind.get("location") or ""):
+            ad = "\n".join([j.get("description") or j.get("descriptionPlain") or "", *(f"{x['text']}\n{x['content']}" for x in j.get("lists") or []), j.get("additional") or j.get("additionalPlain") or ""])
+            yield opening(j["text"], company, j["hostedUrl"], f"{company} careers", kind.get("location") or "Sri Lanka", kind.get("commitment") or "",
+                          (j.get("createdAt") or 0) // 1000 or "", ad, site_only=True)
+
+
+def _greenhouse(name, company):
+    for j in _get(f"https://boards-api.greenhouse.io/v1/boards/{name}/jobs?content=true").json()["jobs"]:
+        place = (j.get("location") or {}).get("name") or ""
+        if _in_lk(place):
+            yield opening(j["title"], company, j["absolute_url"], f"{company} careers", place, "", j.get("first_published") or j.get("updated_at"),
+                          html.unescape(j.get("content") or ""), site_only=True)
+
+
+def lk_employers(rules):
+    readers, worked = {"smartrecruiters": _smartrecruiters, "lever": _lever, "greenhouse": _greenhouse}, 0
+    for service, companies in LK_EMPLOYERS.items():
+        for name, company in companies.items():
+            try:
+                yield from readers[service](name, company)
+                worked += 1
+            except (httpx.HTTPError, KeyError, TypeError, ValueError):
+                continue  # a company that moved its careers page must not hide the others
+    if not worked:
+        raise ValueError("no careers page answered")
+
+
 def _pay(salary) -> str:
     return f"Pay: {salary}\n" if salary else ""
 
 
 SOURCES = {
     "itpro_lk": ("ITPro.lk", "Sri Lanka, IT jobs", itpro_lk),
+    "lk_employers": ("Sri Lankan employers", "IFS, Dijital Team, Navitas and other companies' own careers pages, IT and other work", lk_employers),
     "lk_software": ("Sri Lanka software jobs", "Sri Lanka, links to adverts on topjobs and other sites", lk_software),
     "remotive": ("Remotive", "Worldwide remote", remotive),
     "remoteok": ("Remote OK", "Worldwide remote", remoteok),

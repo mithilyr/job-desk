@@ -58,7 +58,17 @@ def find() -> int:
 
 
 def keep(j, rules) -> bool:
-    return bool(j["role"] and j["company"]) and worth_reading(j, rules) and db.add_job(j)
+    more = j.pop("more", None)
+    if not (j["role"] and j["company"] and worth_reading(j, rules)):
+        return False
+    if more and not db.job(j["id"]):  # this source sends the advert separately: ask only for new jobs whose title fits
+        try:
+            j["ad"] = sources.strip_html(more())[:15000]
+        except Exception:
+            return False  # tried again at the next check
+        if not worth_reading(j, rules):
+            return False
+    return db.add_job(j)
 
 
 def has(word, text) -> bool:

@@ -97,6 +97,6 @@ def make_rules() -> dict:
         "- pay_say: the exact words to use when asked about pay, or empty. availability: one sentence for messages.\n"
         "The person's answers win over the CV.\n\n" + transcript(), RULES)
     if rules["country"].upper() not in ("", "LK"):  # the Sri Lankan boards help only people there; Settings can turn them back on
-        db.save_settings({"sources": [s for s in db.settings()["sources"] if s not in ("itpro_lk", "lk_software")]})
+        db.save_settings({"sources": [s for s in db.settings()["sources"] if s not in ("itpro_lk", "lk_employers", "lk_software")]})
     db.put("rules", rules)
     return rules

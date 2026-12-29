@@ -32,10 +32,10 @@ It works in other countries too. It runs on your own computer. It uses the AI yo
 
 ## Made for Sri Lankans
 
-- **Local jobs:** it checks ITPro.lk, and a list of software jobs on topjobs and other Sri Lankan sites, every day.
+- **Local jobs:** every day it checks ITPro.lk, the careers pages of employers such as IFS, Dijital Team and Navitas, and a list of software jobs on topjobs and other Sri Lankan sites.
 - **Remote jobs you can do from here:** it looks for jobs open to people in Sri Lanka, and checks each advert for limits such as "US only".
 - **WhatsApp and Facebook posters:** add the picture, and your AI copies the words.
-- **Any field:** the local sites are mostly IT. For other work, let your AI search the web for you, or add the jobs you find.
+- **Any field:** the employers' pages also have accounting, marketing, HR and teaching jobs, but the local sites are still mostly IT. For more, let your AI search the web for you, or add the jobs you find.
 
 **Not in Sri Lanka?** Job Desk still works for you. It learns your country from your CV and answers, and looks for remote jobs open to you.
 
@@ -298,7 +298,7 @@ Yes. Job Desk runs the official Claude Code or Codex app that you installed. The
 No. Google does not allow other apps to use it. You can use a Gemini API key.
 
 **Does it only find IT jobs?**
-Remote jobs come from many fields. The Sri Lankan sources are mostly IT. For other work, keep **Let my AI search the web** on, or add jobs yourself.
+Remote jobs come from many fields. The Sri Lankan sources are mostly IT, with some accounting, marketing, HR and teaching jobs. For more, keep **Let my AI search the web** on, or add jobs yourself.
 
 **Can I use it outside Sri Lanka?**
 Yes. Remote jobs and AI web search work for any country. You can also [add a source for your country](CONTRIBUTING.md).
@@ -308,13 +308,14 @@ Yes. Remote jobs and AI web search work for any country. You can also [add a sou
 | Source | Jobs |
 | --- | --- |
 | [ITPro.lk](https://itpro.lk) | IT jobs in Sri Lanka |
+| Careers pages of IFS, Dijital Team, Navitas, INFUSE, FreeBalance, Q4, Bosch, Welo Global and RWS TrainAI | Their jobs in Sri Lanka, IT and other work. You apply on their websites |
 | [sri-lanka-software-jobs](https://github.com/Senadeera-NK/sri-lanka-software-jobs) | Links to software jobs in Sri Lanka |
 | [Remotive](https://remotive.com), [Remote OK](https://remoteok.com), [Himalayas](https://himalayas.app), [Arbeitnow](https://www.arbeitnow.com) | Remote jobs |
 | [Jobicy](https://jobicy.com), [We Work Remotely](https://weworkremotely.com) | Remote jobs. You apply on their websites |
 | AI web search | Companies' own websites. Needs a Claude or ChatGPT subscription |
 
 **Who made it?**
-[Mithil Rajapakse](https://github.com/mithilyr), in Sri Lanka. It is not made or approved by Anthropic, OpenAI, Google or any job board.
+[Mithil Rajapakse](https://github.com/mithilyr), in Sri Lanka. It is not made or approved by Anthropic, OpenAI, Google, any job board or any employer. Thanks to [SriLankanJobs Agent](https://github.com/shaqeeqkhan/Sri-Lankan-Job-Agent) (MIT), whose list helped us find these employers' pages.
 
 ## For developers
 
