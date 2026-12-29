@@ -39,3 +39,23 @@ jobs:
       - run: |
           & .venv\Scripts\job-desk.exe --version
           if (-not (Test-Path ([Environment]::GetFolderPath('Desktop') + '\Job Desk.lnk'))) { throw 'no shortcut' }
+      - name: The line people paste into PowerShell, twice, as when updating
+        run: |
+          Get-Content get.ps1 -Raw | Invoke-Expression
+          Get-Content get.ps1 -Raw | Invoke-Expression
+          & "$HOME\job-desk\.venv\Scripts\job-desk.exe" --version
+  paste:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The line people paste into a terminal, twice, as when updating
+        run: |
+          cat get.sh | JOB_DESK_NO_OPEN=1 sh
+          cat get.sh | JOB_DESK_NO_OPEN=1 sh
+          "$HOME/job-desk/.venv/bin/job-desk" --version

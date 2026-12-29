@@ -221,7 +221,13 @@ def preview_cv():
 
 @app.get("/api/questions")
 def get_questions():
-    return db.answers()
+    return interview.questions()
+
+
+@app.post("/api/accept-guesses")
+def accept_guesses():
+    interview.accept_guesses()
+    return {}
 
 
 @app.post("/api/questions")
@@ -260,7 +266,7 @@ def make_rules():
 
 @app.put("/api/rules")
 def put_rules(rules: dict = Body(...)):
-    rules = {"country": "", "remote_regions": [], **rules}  # rules saved by 0.1.0 don't have these
+    rules = {"about": "", "country": "", "remote_regions": [], **rules}  # rules saved by 0.1.0 don't have these
     llm.check(rules, interview.RULES, "rules")
     if not rules["titles"]:
         raise HTTPException(400, "Add at least one job title.")
@@ -301,7 +307,7 @@ def drop_mail():
 def finish(body: dict = Body(...)):
     if not (db.settings()["provider"] and db.get("facts") and db.get("rules")):
         raise HTTPException(400, "The setup isn't complete yet.")
-    db.save_settings({"setup_done": True, "auto_send": bool(body.get("auto_send", True)), "daily_limit": body.get("daily_limit", 10),
+    db.save_settings({"setup_done": True, "auto_send": bool(body.get("auto_send", True)), "daily_limit": body.get("daily_limit", 25),
                       "ai_search": bool(body.get("ai_search")) and llm.can_search()})
     return start_run()
 

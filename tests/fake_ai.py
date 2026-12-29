@@ -14,6 +14,7 @@ FACTS = {
     "skills": [{"group": "Data", "items": "SQL, Python, pandas, Power BI, Excel"}], "other": ["English and Sinhala"],
 }
 RULES = {
+    "about": "You are a careful data analyst who likes clear reports and calm teams. You want to grow into a role where shops use your numbers every week.",
     "titles": ["Data Analyst", "Junior Data Analyst", "Reporting Analyst"], "keywords": ["sql", "power bi", "python", "excel", "reporting"], "exclude": ["senior", "lead"],
     "places": ["Kandy", "Colombo"], "remote_ok": True, "onsite_ok": True, "max_years": 2, "country": "LK", "remote_regions": ["Sri Lanka", "Asia", "APAC", "worldwide"], "avoid_companies": ["Example Stores"], "dream_companies": [],
     "rules": ["The work must be mainly data analysis.", "No unpaid roles."], "tone": "Short and plain. Never oversell.", "pay_say": "Negotiable", "availability": "I can start in one month.",
@@ -29,7 +30,10 @@ def reply(p: str) -> dict:
     if "Copy the facts out of this CV" in p:
         return FACTS
     if "Prepare a job search interview" in p:
-        return {"questions": [{"id": "roles", "question": "You built reports at Example Stores. Which job titles do you want next?", "help": "", "options": ["Data Analyst", "Reporting Analyst"]}]}
+        return {"questions": [{"id": "roles", "question": "You built reports at Example Stores. Which job titles do you want next?", "help": "", "options": ["Data Analyst", "Reporting Analyst"], "guess": "Data Analyst; Reporting Analyst"},
+            {"id": "work_like", "question": "You turned sales data into weekly reports. Is that the work you want most?", "help": "", "options": [], "guess": "Building reports that help shop managers decide."},
+            {"id": "level", "question": "You finished your degree in 2026. Which level are you aiming for?", "help": "", "options": ["Internship", "Entry level"], "guess": "Entry level"},
+            {"id": "start", "question": "When can you start?", "help": "", "options": ["Immediately", "In one month"], "guess": "Tomorrow"}]}
     if "Ask up to 4 more questions" in p:
         return {"questions": [{"question": "You said any hours. Does that include nights?", "help": "", "options": ["Yes", "No"]}]}
     if "Turn this interview into rules" in p:

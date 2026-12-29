@@ -13,7 +13,8 @@ if not exist ".venv\Scripts\python.exe" %PY% -m venv .venv || goto failed
 ".venv\Scripts\python.exe" -c "from job_desk.shortcut import make; make()" || echo The shortcut could not be made. Start the app with start.bat instead.
 echo.
 echo Done. Open "Job Desk" from your desktop.
-start "" ".venv\Scripts\pythonw.exe" -m job_desk
+rem Start-Process lets go of this window, so a tool that runs this file is not left waiting for the app to close.
+powershell -NoProfile -Command "Start-Process -FilePath (Resolve-Path '.venv\Scripts\pythonw.exe') -ArgumentList '-m','job_desk'"
 goto end
 :nopython
 echo Job Desk needs Python 3.10 or newer.

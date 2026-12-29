@@ -126,3 +126,27 @@ def test_light_unless_the_person_picks_dark(web, monkeypatch):  # noqa: F811
     web.put("/api/settings", json={"daily_limit": 4})
     assert web.put("/api/settings", json={"theme": "x"}).json()["theme"] == "light"
     assert painted == ["dark", "light"]
+
+
+def test_guesses_save_typing_but_never_cover_what_a_cv_cannot_tell(web):  # noqa: F811
+    qs = {q["id"]: q for q in web.post("/api/questions").json()}
+    assert len(qs) >= 28 and qs["roles"]["guess"].startswith("Data Analyst") and qs["start"]["guess"] == ""
+    web.post("/api/answer", json={"id": "level", "answer": "Senior"})
+    web.post("/api/accept-guesses")
+    qs = {q["id"]: q for q in web.get("/api/questions").json()}
+    assert qs["level"]["answer"] == "Senior" and qs["roles"]["answer"].startswith("Data Analyst")
+    left = [q for q in qs.values() if q["answer"] is None]
+    assert {"never", "start", "avoid_companies", "where_allowed"} <= {q["id"] for q in left} and all(q["required"] for q in left)
+    assert web.post("/api/rules").status_code == 400
+    for q in left:
+        web.post("/api/answer", json={"id": q["id"], "answer": "None"})
+    assert "calm teams" in web.post("/api/rules").json()["about"]
+
+
+def test_news_is_told_once(desk, capsys):
+    from job_desk import __main__
+    desk.add()
+    pipeline.run()
+    text = __main__.news()
+    assert text.startswith("Job Desk") and "Applied to" in text
+    assert __main__.news() == ""

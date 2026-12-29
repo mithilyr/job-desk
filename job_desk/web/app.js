@@ -156,7 +156,7 @@ function stepQuestions(qs, go) {
   if (!qs.length) { step = "facts"; return stepFacts(go); }
   if (qAt === null) { qAt = qs.findIndex(q => q.answer === null); if (qAt < 0) qAt = qs.length - 1; }
   const q = qs[Math.min(qAt, qs.length - 1)];
-  const input = h("textarea", { rows: 3, value: q.answer || "", "aria-label": q.question });
+  const input = h("textarea", { rows: 3, value: q.answer || q.guess || "", "aria-label": q.question });
   const parts = () => lines(input.value.replace(/;/g, "\n"));
   const chips = q.options.map(o => h("button", { type: "button", "aria-pressed": "false", onclick: () => { const p = parts(); input.value = (p.includes(o) ? p.filter(x => x !== o) : [...p, o]).join("; "); mark(); } }, o));
   const mark = () => chips.forEach((c, i) => c.setAttribute("aria-pressed", String(parts().includes(q.options[i]))));
@@ -164,17 +164,21 @@ function stepQuestions(qs, go) {
   const next = async () => {
     if (q.required && !input.value.trim()) throw new Error("This one decides which jobs you see, so it needs an answer.");
     await api("answer", "POST", { id: q.id, answer: input.value.trim() });
-    if (qAt < qs.length - 1) { qAt++; return load(); }
+    const open = qs.findIndex((x, i) => i > qAt && x.answer === null); // skip what is already answered
+    if (open > 0) { qAt = open; return load(); }
     const { added } = await api("followups", "POST");
-    if (added) { qAt++; return load(); }
+    if (added) { qAt = qs.length; return load(); }
     await api("rules", "POST"); await go("rules");
   };
-  const last = qAt >= qs.length - 1;
+  const last = !qs.some((x, i) => i > qAt && x.answer === null);
   setTimeout(() => input.focus());
   return h("div.stack", null, h("div.row.between.small.soft", null, h("span", null, `Question ${qAt + 1} of ${qs.length}`), q.required ? null : h("span", null, "Optional")),
     h("div.bar", null, h("i", { width: `${(100 * (qAt + 1)) / qs.length}%` })),
     h("h1.question", null, q.question), q.help ? h("p.soft", null, q.help) : null, chips.length ? h("div.chips", null, chips) : null, input,
-    h("div.row", null, act(last ? "Finish" : "Next", next, { main: true, busy: last ? "Thinking, about a minute" : "Saving" }), qAt ? h("button.plain", { onclick: () => { qAt--; load(); } }, "Previous") : null));
+    q.guess ? h("p.small.soft", null, "This is a guess from your CV. Change it if it's wrong.") : null,
+    h("div.row", null, act(last ? "Finish" : "Next", next, { main: true, busy: last ? "Thinking, about a minute" : "Saving" }), qAt ? h("button.plain", { onclick: () => { qAt--; load(); } }, "Previous") : null),
+    qs.some((x, i) => i > qAt && x.guess) ? h("div.card.row.between", null, h("span", { style: "flex:1 1 300px" }, "In a hurry? Your AI can answer what your CV already shows. You only answer what it can't know."),
+      act("Fill in the rest for me", async () => { if (input.value.trim()) await api("answer", "POST", { id: q.id, answer: input.value.trim() }); await api("accept-guesses", "POST"); const left = await api("questions"); const n = left.findIndex(x => x.answer === null); if (n < 0) { await api("rules", "POST"); return go("rules"); } qAt = n; await load(); })) : null);
 }
 
 function rulesForm(r) {
@@ -182,7 +186,9 @@ function rulesForm(r) {
   const list = (k, label, help) => field(label, h("textarea", { rows: Math.min(12, Math.max(2, r[k].length + 1)), value: r[k].join("\n"), oninput: e => (r[k] = lines(e.target.value)) }), help);
   const text = (k, label) => field(label, h("textarea", { rows: 2, value: r[k], oninput: e => (r[k] = e.target.value) }));
   const tick = (k, label) => h("label.check", null, h("input", { type: "checkbox", checked: r[k], onchange: e => (r[k] = e.target.checked) }), label);
+  r.about ||= "";
   return h("div.stack", null,
+    h("div.card.stack", null, field("Who you are", h("textarea", { rows: 4, value: r.about, oninput: e => (r.about = e.target.value) }), "Your AI wrote this from your CV and answers. It helps to choose work that suits you. It is never sent to anyone but your AI.")),
     h("div.card.stack", null, list("rules", "Your rules, one per line", "Every advert is checked against these."), list("titles", "Job titles to look for")),
     h("div.card.stack", null, h("div.cols", null, list("keywords", "Words that suit you"), list("exclude", "Words in a title that rule it out")),
       h("div.cols", null, list("places", "Places you can work"), list("remote_regions", "Names a remote job may use for where you are"), field("Most years of experience asked for", h("input", { type: "number", min: 0, max: 40, value: r.max_years, oninput: e => (r.max_years = Number(e.target.value) || 0) }))),
@@ -194,7 +200,7 @@ function rulesForm(r) {
 async function stepRules(go) {
   const r = await api("rules");
   if (!r) { step = "questions"; return stepQuestions(await api("questions"), go); }
-  return h("div.stack", null, h("h1", null, "Here's what I'll look for"), h("p.soft", null, "This came from your answers. Change anything you like, now or later."), rulesForm(r),
+  return h("div.stack", null, h("h1", null, "Here's what I'll look for"), h("p.soft", null, "This is how your AI understands you and the work you want. Change anything you like, now or later."), rulesForm(r),
     h("div.row", null, act("Looks right", async () => { await api("rules", "PUT", r); await go("mail"); }, { main: true })));
 }
 
@@ -225,16 +231,17 @@ const stepMail = go => h("div.stack", null, h("h1", null, "Connect your email"),
 
 function stepStart() {
   const mail = S.settings.mail.address;
-  const limit = h("input", { type: "number", min: 1, max: 25, value: S.settings.daily_limit }), auto = h("input", { type: "checkbox", checked: S.settings.auto_send }), search = h("input", { type: "checkbox", checked: true }), closed = h("input", { type: "checkbox", checked: S.settings.when_closed });
+  const limit = h("input", { type: "number", min: 1, max: 25, value: S.settings.daily_limit }), auto = h("input", { type: "checkbox", checked: S.settings.auto_send }), search = h("input", { type: "checkbox", checked: true }), closed = h("input", { type: "checkbox", checked: true });
   return h("div.stack", null, h("h1", null, "Ready to start"),
     mail ? h("div.notice.stack.tight", null, h("h3", null, "Applications will be sent automatically"),
-      h("p", null, `Job Desk will email employers from ${mail} without asking you each time. It only writes to addresses printed in an advert, only uses your facts, and stops at your daily limit. You can pause it on the Overview page at any time.`))
+      h("p", null, `Job Desk will email employers from ${mail} every day, for every job that fits you, without asking you each time. It only writes to addresses printed in an advert, only uses your facts, and stops at your daily limit. You can pause it on the Overview page at any time.`))
       : h("div.notice", null, "Your email isn't connected, so nothing will be sent. Job Desk will find jobs and write applications for you to send."),
-    h("div.card.stack", null, mail ? h("label.check", null, auto, "Send automatically. Turn this off to approve each one yourself.") : null, mail ? field("Most applications to email in one day", limit) : null,
+    mail ? h("div.card", null, h("label.check", null, auto, "Send automatically. Turn this off to approve each one yourself.")) : null,
+    h("details.card", null, h("summary", null, "Change how it runs"), h("div.stack", { style: "padding-top:14px" }, mail ? field("Most applications to email in one day", limit) : null,
       S.can_search ? h("label.check", null, search, h("span", null, "Let my AI search the web too", h("div.small.soft", null, "Finds adverts on employers' own sites, which often give an email address. Only your job titles and places are sent. It uses more of your plan."))) : null,
       h("label.check", null, closed, h("span", null, "Also check when this window is closed", h("div.small.soft", null, "Your computer starts the daily check by itself, if it is on. You can change this in Settings."))),
-      h("p.soft", null, "Many adverts can only be answered on the employer's website. For those, your message and CV are prepared and you press apply on their page.")),
-    h("div.row", null, act("Start finding jobs", async () => { await api("settings", "PUT", { when_closed: closed.checked }); await api("finish", "POST", { auto_send: auto.checked, daily_limit: Number(limit.value), ai_search: search.checked }); step = null; page = "overview"; await load(); }, { main: true })));
+      h("p.soft", null, "Many adverts can only be answered on the employer's website. For those, your message and CV are prepared and you press apply on their page."))),
+    h("div.row", null, act("Start finding jobs", async () => { await api("settings", "PUT", { when_closed: closed.checked }).catch(e => toast(e.message + " Job Desk will check while its window is open.")); await api("finish", "POST", { auto_send: auto.checked, daily_limit: Number(limit.value), ai_search: search.checked }); step = null; page = "overview"; await load(); }, { main: true })));
 }
 
 // ---------- the desk ----------

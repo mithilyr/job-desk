@@ -5,4 +5,4 @@ if not exist ".venv\Scripts\pythonw.exe" (
   pause
   exit /b 1
 )
-start "" ".venv\Scripts\pythonw.exe" -m job_desk
+powershell -NoProfile -Command "Start-Process -FilePath (Resolve-Path '.venv\Scripts\pythonw.exe') -ArgumentList '-m','job_desk'"

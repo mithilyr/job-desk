@@ -4,6 +4,7 @@ job-desk            open the app
 job-desk run        do one check now, with no window
 job-desk schedule   check every day even when the app is closed (the same switch as in Settings)
 job-desk unschedule stop that
+job-desk news       print what happened since the last time you asked, for another tool to send to your phone
 job-desk daily      what the scheduler runs: one check, if today's isn't done yet
 """
 
@@ -21,7 +22,7 @@ from . import __version__, db
 
 def main():
     p = argparse.ArgumentParser(prog="job-desk", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", nargs="?", default="open", choices=["open", "run", "daily", "schedule", "unschedule"])
+    p.add_argument("command", nargs="?", default="open", choices=["open", "run", "daily", "news", "schedule", "unschedule"])
     p.add_argument("--browser", action="store_true", help="use the web browser instead of a window")
     p.add_argument("--data", metavar="FOLDER", help="keep the database in this folder")
     p.add_argument("--version", action="version", version=__version__)
@@ -40,10 +41,24 @@ def main():
         except Exception as e:  # nobody sees a scheduled run fail, so leave a note in the app
             db.log("problem", f"The check stopped early: {type(e).__name__}: {e}")
             raise
+    elif a.command == "news":
+        print(news())
     elif a.command in ("schedule", "unschedule"):
         schedule(a.command == "schedule")
     else:
         open_app(a.browser)
+
+
+def news() -> str:
+    """The updates since the last call, oldest first, and what is waiting for the person. Empty when nothing happened."""
+    last = db.get("news_until") or 0
+    fresh = [u for u in db.updates(200) if u["id"] > last]
+    if not fresh:
+        return ""
+    db.put("news_until", fresh[0]["id"])
+    waiting = len(db.jobs("stage IN ('held','site','unclear')"))
+    lines = ["Job Desk"] + [f"- {u['text']}" for u in reversed(fresh[:30])]
+    return "\n".join(lines + ([f"{waiting} waiting for you under Needs you."] if waiting else []))
 
 
 def open_app(use_browser):
