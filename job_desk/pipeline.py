@@ -164,7 +164,7 @@ def judge(j, r, rules) -> bool:
     if unsure and not note:
         stage, note = "held", "Your AI ruled this out but couldn't quote why. Read the advert and decide."
     else:
-        stage = "skipped" if not good else "new" if len(j["ad"]) >= FULL_ADVERT else "site"
+        stage = "skipped" if not good else "new" if len(j["ad"]) >= FULL_ADVERT or j["source"] == "Added by you" else "site"  # a poster can be short and still complete
     if stage == "site":
         note = "This board gives only the title. Open the advert, then paste its text under Add a job to get an application."
     db.set_job(j["id"], score=score, why=r["why"][:400], watch=r["watch"][:400], missing=r["missing"][:12], email=address, deadline=deadline,
@@ -488,11 +488,11 @@ def run() -> str:
         written = step("Writing", prepare_all) or {}
         sent = step("Sending", send_all)
         followed = step("Follow-ups", follow_up)
-        parts = [f"{found or 0} new adverts", f"{good or 0} fit you", f"{sent or 0} sent", f"{written.get('site', 0)} ready to apply on a website"]
+        parts = ["1 new advert" if found == 1 else f"{found or 0} new adverts", f"{good or 0} fit you", f"{sent or 0} sent", f"{written.get('site', 0)} ready to apply on a website"]
         if replies:
-            parts.append(f"{replies} replies")
+            parts.append("1 reply" if replies == 1 else f"{replies} replies")
         if followed:
-            parts.append(f"{followed} follow-ups")
+            parts.append("1 follow-up" if followed == 1 else f"{followed} follow-ups")
         summary = ", ".join(parts) + "."
         for p in problems:
             db.log("problem", p)

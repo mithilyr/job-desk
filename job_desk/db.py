@@ -68,6 +68,7 @@ DEFAULTS = {
     "provider": {}, "auto_send": True, "paused": False, "daily_limit": 10, "daily_time": "08:00",
     "sources": ["remotive", "remoteok", "himalayas", "jobicy", "weworkremotely", "arbeitnow", "itpro_lk", "lk_software"],
     "ai_search": False, "max_checks": 40, "cv_mode": "tailored", "mail": {}, "setup_done": False,
+    "when_closed": False, "check_updates": True,
 }
 
 

@@ -21,6 +21,10 @@ jobs:
       - run: pip install ".[dev]"
       - run: ruff check .
       - run: pytest -q
+      - name: The computer's own scheduler takes the daily task, and lets it go
+        run: |
+          python -m job_desk schedule
+          python -m job_desk unschedule
   install:
     # The installer people double-click, run on a clean Windows computer.
     runs-on: windows-latest

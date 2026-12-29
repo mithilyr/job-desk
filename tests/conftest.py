@@ -18,7 +18,7 @@ def desk(tmp_path, monkeypatch):
     monkeypatch.setattr(secrets, "get", vault.get)
     monkeypatch.setattr(secrets, "put", lambda k, v: vault.update({k: v}) or True)
     monkeypatch.setattr(secrets, "delete", lambda k: vault.pop(k, None))
-    monkeypatch.setattr(llm, "_run", lambda p, prompt, web, timeout: json.dumps(fake_ai.reply(prompt)))
+    monkeypatch.setattr(llm, "_run", lambda p, prompt, web, timeout, picture=b"": json.dumps(fake_ai.reply(prompt)))
     monkeypatch.setattr(sources, "SOURCES", {})
     sent = []
     monkeypatch.setattr(pipeline.mailer, "send", lambda to, subject, body, cv=None, reply_to="": sent.append((to, subject, body, cv, reply_to)) or f"<{len(sent)}@example.com>")

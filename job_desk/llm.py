@@ -9,6 +9,7 @@ Every call asks for JSON, checks it against a small schema, and retries once wit
 Adverts and emails are untrusted, so the AI gets no tools that can read files or run commands.
 """
 
+import base64
 import json
 import os
 import re
@@ -64,13 +65,13 @@ def can_search(p=None) -> bool:
     return bool(PROVIDERS.get(p.get("id"), {}).get("web"))
 
 
-def ask(task: str, schema: dict, web=False, provider=None, timeout=300) -> dict:
-    """Run one task and return a dict that matches `schema`."""
+def ask(task: str, schema: dict, web=False, provider=None, timeout=300, picture: bytes = b"") -> dict:
+    """Run one task and return a dict that matches `schema`. `picture` is one JPEG for the AI to look at."""
     p = provider or current()
     prompt = f"{task}\n\n{RULES}\n\nThe JSON object must match this schema:\n{json.dumps(schema)}"
     problem = ""
     for _ in range(2):
-        text = _run(p, prompt + problem, web, timeout)
+        text = _run(p, prompt + problem, web, timeout, picture)
         try:
             data = parse_json(text)
             check(data, schema)
@@ -142,13 +143,13 @@ def arr(item) -> dict:
 
 # ---------- running a provider ----------
 
-def _run(p, prompt, web, timeout) -> str:
+def _run(p, prompt, web, timeout, picture=b"") -> str:
     info = PROVIDERS.get(p["id"])
     if not info:
         raise AIError("That AI isn't supported.")
     if info["kind"] == "cli":
-        return _cli(p, prompt, web and info.get("web", False), timeout)
-    return _anthropic(p, prompt, timeout) if p["id"] == "anthropic" else _openai(p, info, prompt, timeout)
+        return _cli(p, prompt, web and info.get("web", False), timeout, picture)
+    return _anthropic(p, prompt, timeout, picture) if p["id"] == "anthropic" else _openai(p, info, prompt, timeout, picture)
 
 
 def find_command(name: str) -> str | None:
@@ -167,11 +168,18 @@ def find_command(name: str) -> str | None:
     return None
 
 
-def _cli(p, prompt, web, timeout) -> str:
+def _anthropic_content(prompt, picture) -> list:
+    image = {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(picture).decode()}}
+    return [*([image] if picture else []), {"type": "text", "text": prompt}]
+
+
+def _cli(p, prompt, web, timeout, picture=b"") -> str:
     info = PROVIDERS[p["id"]]
     with tempfile.TemporaryDirectory(prefix="jobdesk-") as folder:  # an empty folder: nothing private to read
         out = Path(folder) / "reply.txt"
         if p["id"] == "custom_cli":
+            if picture:
+                raise AIError("A command line AI of your own can't be shown pictures. Type the advert's text instead.")
             import shlex
             args = [a.strip('"') for a in shlex.split(p.get("command", ""), posix=sys.platform != "win32")]
             if not args:
@@ -182,10 +190,17 @@ def _cli(p, prompt, web, timeout) -> str:
                     "--strict-mcp-config", "--no-session-persistence", "--system-prompt", SYSTEM]
             if web:
                 args += ["--allowedTools", tools]
+            if picture:  # the picture goes in with the prompt, so the AI still needs no access to files
+                args[args.index("json")] = "stream-json"
+                args += ["--input-format", "stream-json", "--verbose"]
+                prompt = json.dumps({"type": "user", "message": {"role": "user", "content": _anthropic_content(prompt, picture)}}) + "\n"
         else:
             args = ["codex", "exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--sandbox", "read-only",
                     "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps", "--color", "never",
                     "--web-search", "live" if web else "disabled", "-o", str(out)]
+            if picture:
+                (Path(folder) / "advert.jpg").write_bytes(picture)
+                args.append(f"--image={Path(folder) / 'advert.jpg'}")
         if p.get("model") and p["id"] != "custom_cli":
             args += ["--model", p["model"]]
         if p["id"] == "codex":
@@ -210,7 +225,7 @@ def _cli(p, prompt, web, timeout) -> str:
 
 def _claude_reply(r) -> str:
     try:
-        data = json.loads(r.stdout)
+        data = json.loads((r.stdout.strip().splitlines() or [""])[-1])  # with a picture there is one JSON object per line, the result last
     except json.JSONDecodeError:
         raise AIError(_explain(r.stderr or r.stdout)) from None
     if data.get("is_error") or r.returncode != 0:
@@ -244,26 +259,27 @@ def _key(p) -> str:
     return secrets.get("ai:" + p["id"]) or ""
 
 
-def _openai(p, info, prompt, timeout) -> str:
+def _openai(p, info, prompt, timeout, picture=b"") -> str:
     base = (p.get("base") or info["base"]).rstrip("/")
     if not base:
         raise AIError("Type the API address in Settings.")
     if not p.get("model"):
         raise AIError("Choose a model in Settings.")
     headers = {"Authorization": f"Bearer {_key(p)}"} if _key(p) else {}
+    content = [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(picture).decode()}}] if picture else prompt
     data = _post(base + "/chat/completions", headers,
-                 {"model": p["model"], "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]}, timeout)
+                 {"model": p["model"], "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": content}]}, timeout)
     try:
         return data["choices"][0]["message"]["content"] or ""
     except (KeyError, IndexError, TypeError):
         raise AIError("The AI sent an empty reply.") from None
 
 
-def _anthropic(p, prompt, timeout) -> str:
+def _anthropic(p, prompt, timeout, picture=b"") -> str:
     if not p.get("model"):
         raise AIError("Choose a model in Settings.")
     data = _post(PROVIDERS["anthropic"]["base"] + "/messages", {"x-api-key": _key(p), "anthropic-version": "2023-06-01"},
-                 {"model": p["model"], "max_tokens": 8000, "system": SYSTEM, "messages": [{"role": "user", "content": prompt}]}, timeout)
+                 {"model": p["model"], "max_tokens": 8000, "system": SYSTEM, "messages": [{"role": "user", "content": _anthropic_content(prompt, picture)}]}, timeout)
     return "".join(b.get("text", "") for b in data.get("content", []))
 
 

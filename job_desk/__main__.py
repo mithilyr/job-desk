@@ -1,14 +1,15 @@
 """Start the app, or do one run without a window.
 
 job-desk            open the app
-job-desk run        do one run now, with no window (for a scheduler)
-job-desk schedule   run every day even when the app is closed (Windows), or print the line to add to cron
+job-desk run        do one check now, with no window
+job-desk schedule   check every day even when the app is closed (the same switch as in Settings)
+job-desk unschedule stop that
+job-desk daily      what the scheduler runs: one check, if today's isn't done yet
 """
 
 import argparse
-import shutil
+import os
 import socket
-import subprocess
 import sys
 import threading
 import time
@@ -19,17 +20,25 @@ from . import __version__, db
 
 def main():
     p = argparse.ArgumentParser(prog="job-desk", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", nargs="?", default="open", choices=["open", "run", "schedule", "unschedule"])
+    p.add_argument("command", nargs="?", default="open", choices=["open", "run", "daily", "schedule", "unschedule"])
     p.add_argument("--browser", action="store_true", help="use the web browser instead of a window")
+    p.add_argument("--data", metavar="FOLDER", help="keep the database in this folder")
     p.add_argument("--version", action="version", version=__version__)
     a = p.parse_args()
+    if a.data:
+        os.environ["JOB_DESK_HOME"] = a.data
     db.init()
-    if a.command == "run":
+    if a.command in ("run", "daily"):
         from . import pipeline
+        if a.command == "daily" and not pipeline.due():
+            return
         try:
             print(pipeline.run())
         except RuntimeError as e:
             sys.exit(str(e))
+        except Exception as e:  # nobody sees a scheduled run fail, so leave a note in the app
+            db.log("problem", f"The check stopped early: {type(e).__name__}: {e}")
+            raise
     elif a.command in ("schedule", "unschedule"):
         schedule(a.command == "schedule")
     else:
@@ -72,19 +81,14 @@ def open_app(use_browser):
 
 
 def schedule(on):
+    from . import schedule as scheduler
     at = db.settings()["daily_time"]
-    exe = shutil.which("job-desk")
-    command = f'"{exe}" run' if exe else f'"{sys.executable}" -m job_desk run'
-    if getattr(sys, "frozen", False):
-        command = f'"{sys.executable}" run'
-    if sys.platform == "win32":
-        args = ["schtasks", "/Create", "/F", "/SC", "DAILY", "/TN", "Job Desk", "/ST", at, "/TR", command] if on else ["schtasks", "/Delete", "/F", "/TN", "Job Desk"]
-        r = subprocess.run(args, capture_output=True, text=True)
-        print((f"Job Desk will run every day at {at}, even when it is closed." if on else "The daily task is removed.") if r.returncode == 0 else r.stderr)
-    elif on:
-        print(f"Run 'crontab -e' and add this line:\n{int(at[3:])} {int(at[:2])} * * * {command}")
-    else:
-        print("Run 'crontab -e' and remove the job-desk line.")
+    try:
+        scheduler.turn_on(at) if on else scheduler.turn_off()
+    except ValueError as e:
+        sys.exit(str(e))
+    db.save_settings({"when_closed": on})
+    print(f"Job Desk will check every day at {at}, even when it is closed." if on else "The daily task is removed.")
 
 
 if __name__ == "__main__":

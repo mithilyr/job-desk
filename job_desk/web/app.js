@@ -218,15 +218,16 @@ const stepMail = go => h("div.stack", null, h("h1", null, "Connect your email"),
 
 function stepStart() {
   const mail = S.settings.mail.address;
-  const limit = h("input", { type: "number", min: 1, max: 25, value: S.settings.daily_limit }), auto = h("input", { type: "checkbox", checked: S.settings.auto_send }), search = h("input", { type: "checkbox", checked: true });
+  const limit = h("input", { type: "number", min: 1, max: 25, value: S.settings.daily_limit }), auto = h("input", { type: "checkbox", checked: S.settings.auto_send }), search = h("input", { type: "checkbox", checked: true }), closed = h("input", { type: "checkbox", checked: S.settings.when_closed });
   return h("div.stack", null, h("h1", null, "Ready to start"),
     mail ? h("div.notice.stack.tight", null, h("h3", null, "Applications will be sent automatically"),
       h("p", null, `Job Desk will email employers from ${mail} without asking you each time. It only writes to addresses printed in an advert, only uses your facts, and stops at your daily limit. You can pause it on the Overview page at any time.`))
       : h("div.notice", null, "Your email isn't connected, so nothing will be sent. Job Desk will find jobs and write applications for you to send."),
     h("div.card.stack", null, mail ? h("label.check", null, auto, "Send automatically. Turn this off to approve each one yourself.") : null, mail ? field("Most applications to email in one day", limit) : null,
       S.can_search ? h("label.check", null, search, h("span", null, "Let my AI search the web too", h("div.small.soft", null, "Finds adverts on employers' own sites, which often give an email address. Only your job titles and places are sent. It uses more of your plan."))) : null,
+      h("label.check", null, closed, h("span", null, "Also check when this window is closed", h("div.small.soft", null, "Your computer starts the daily check by itself, if it is on. You can change this in Settings."))),
       h("p.soft", null, "Many adverts can only be answered on the employer's website. For those, your message and CV are prepared and you press apply on their page.")),
-    h("div.row", null, act("Start finding jobs", async () => { await api("finish", "POST", { auto_send: auto.checked, daily_limit: Number(limit.value), ai_search: search.checked }); step = null; page = "overview"; await load(); }, { main: true })));
+    h("div.row", null, act("Start finding jobs", async () => { await api("settings", "PUT", { when_closed: closed.checked }); await api("finish", "POST", { auto_send: auto.checked, daily_limit: Number(limit.value), ai_search: search.checked }); step = null; page = "overview"; await load(); }, { main: true })));
 }
 
 // ---------- the desk ----------
@@ -251,7 +252,7 @@ function runCard() {
     h("h3", null, r.running ? "Working now" : s.paused ? "Paused" : "Last check"),
     r.running ? h("div.row", null, h("span.spin"), r.step) : h("p", null, last ? `${fmt(last.at)}: ${last.summary}` : "No check yet."),
     !r.running && last && last.problems.length ? h("p.small.warn", null, last.problems.join(" ")) : null,
-    h("p.small.soft", null, s.paused ? "Nothing is searched or sent until you turn it back on." : `Every day at ${s.daily_time} while the app is open. ${S.sent_today} of ${s.daily_limit} emails used today.`)),
+    h("p.small.soft", null, s.paused ? "Nothing is searched or sent until you turn it back on." : `Every day at ${s.daily_time}, ${s.when_closed ? "even when this window is closed" : "while this window is open"}. ${S.sent_today} of ${s.daily_limit} emails used today.`)),
     h("div.row", null, r.running ? null : act("Check now", async () => { await api("run", "POST"); await load(); }, { main: true }),
       act(s.paused ? "Turn back on" : "Pause", async () => { await api("settings", "PUT", { paused: !s.paused }); await load(); })));
 }
@@ -262,7 +263,7 @@ function overview() {
   const stat = (label, value, note, to) => h("button.stat", { onclick: to }, h("span.small.soft", null, label), h("b", null, String(value)), h("span.small", null, note));
   const next = jobs.filter(j => ["offer", "interview", "test"].includes(j.stage)), groups = [["to-send", "To send"], ["waiting", "Waiting"], ["test", "Tests"], ["interview", "Interviews and offers"], ["closed", "Closed"]];
   const inGroup = g => live.filter(j => GROUP[j.stage] === g || (g === "interview" && j.stage === "offer"));
-  return [h("div", null, h("div.soft", null, new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })), h("h1", null, `Hello, ${S.name.split(" ")[0]}`)), runCard(),
+  return [h("div", null, h("div.soft", null, new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })), h("h1", null, `Hello, ${S.name.split(" ")[0]}`)), S.newer ? h("div.notice.row.between", null, h("span", null, `Version ${S.newer} of Job Desk is out. You have ${S.version}.`), h("a", { href: "https://github.com/mithilyr/job-desk/releases/latest" }, "See what's new and how to update")) : null, runCard(),
     h("div.stats", null, stat("Needs you", yours().length, "to look at or apply", () => show("yours")), stat("Waiting to hear", n(j => j.stage === "applied"), "applications", () => { filter.app = "applied"; show("applications"); }),
       stat("Tests", n(j => j.stage === "test"), "to finish", () => { filter.app = "test"; show("applications"); }), stat("Interviews", n(j => j.stage === "interview"), "to prepare for", () => { filter.app = "interview"; show("applications"); }), stat("Offers", n(j => j.stage === "offer"), "to decide on", () => { filter.app = "offer"; show("applications"); })),
     next.length ? h("div.stack", null, h("h2", null, "Coming up"), jobList(next, "")) : null,
@@ -325,10 +326,32 @@ async function updates() {
   return [h("h1", null, "Updates"), all.length ? h("div.list", null, all.map(u => h("div.item.two", null, h("div" + (u.kind === "problem" ? ".warn" : ""), null, u.text), h("div.row", null, h("span.small.soft", null, `${fmt(u.at)}, ${u.at.slice(11, 16)}`), u.job_id && jobs.some(j => j.id === u.job_id) ? h("button.plain", { onclick: () => show("job", u.job_id) }, "Open") : null)))) : h("div.card.empty", null, "Nothing yet.")];
 }
 
+// Any picture the browser can open becomes one JPEG of a sensible size, which also drops hidden data such as where a photo was taken.
+async function asJpeg(file) {
+  let img; try { img = await createImageBitmap(file); } catch { throw new Error("That picture can't be opened. Try a screenshot of it."); }
+  const k = Math.min(1, 2400 / Math.max(img.width, img.height)), c = h("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(ok => c.toBlob(ok, "image/jpeg", 0.9));
+}
+
 function addPage() {
   const url = h("input", { type: "url", placeholder: "https://" }), text = h("textarea", { rows: 12 });
-  return [h("h1", null, "Add a job"), h("p.soft", null, "Found something on LinkedIn, WhatsApp or anywhere else? Paste it here. It is scored against your rules and an application can be written for it."),
-    h("div.card.stack", null, field("The advert's text", text), field("Its web address", url, "Optional if you pasted the text. Pages that need a sign-in can't be opened, so paste those."),
+  const picture = h("input", { type: "file", accept: "image/*" }), check = h("div");
+  const read = async f => {
+    if (!f) throw new Error("Choose a picture first.");
+    const r = await api("read-picture", "POST", await asJpeg(f));
+    text.value = r.text; check.replaceChildren(h("div.notice", null, "Check the words against the picture before you add it, above all the email address."));
+    text.scrollIntoView({ block: "center" });
+  };
+  const button = act("Read the picture", () => read(picture.files[0]), { busy: "Reading it, about a minute" });
+  text.addEventListener("paste", e => {
+    const f = [...e.clipboardData.files].find(x => x.type.startsWith("image/"));
+    if (!f || button.disabled) return;
+    e.preventDefault(); const d = new DataTransfer(); d.items.add(f); picture.files = d.files; button.click();
+  });
+  return [h("h1", null, "Add a job"), h("p.soft", null, "Found something on LinkedIn, WhatsApp or anywhere else? Add it here. It is scored against your rules and an application can be written for it."),
+    h("div.card.stack", null, h("h2", null, "Is the advert a picture?"), field("Photo, poster or screenshot", picture, "Your AI copies the words into the box below. You can also press Ctrl+V in that box to paste a picture."), h("div.row", null, button)),
+    h("div.card.stack", null, check, field("The advert's text", text), field("Its web address", url, "Optional if you pasted the text. Pages that need a sign-in can't be opened, so paste those."),
       h("div.row", null, act("Add it", async () => { const r = await api("jobs", "POST", { url: url.value, text: text.value }); show("job", r.id); }, { main: true, busy: "Reading it, about a minute" })))];
 }
 
@@ -348,6 +371,8 @@ function settings() {
       h("div.cols", null, field("Most emails in one day", h("input", { type: "number", min: 1, max: 25, value: s.daily_limit, onchange: e => set({ daily_limit: Number(e.target.value) || 10 }) })), field("Daily check at", h("input", { type: "time", value: s.daily_time, onchange: e => set({ daily_time: e.target.value }) })),
         field("Adverts to read in one check", h("input", { type: "number", min: 5, max: 200, value: s.max_checks, onchange: e => set({ max_checks: Number(e.target.value) || 40 }) }), "More uses more of your AI plan."),
         field("CV to attach", h("select", { onchange: e => set({ cv_mode: e.target.value }) }, h("option", { value: "tailored", selected: s.cv_mode === "tailored" }, "A CV arranged for each job"), h("option", { value: "original", selected: s.cv_mode === "original" }, "Always my own PDF"))))),
+    h("div.card.stack", null, h("h2", null, "Running"), tick("Also check when this window is closed", s.when_closed, v => ({ when_closed: v }), "Your computer starts the daily check by itself. It must be on, and you must be signed in to it. If it was off at that time, the check runs later that day."),
+      tick("Tell me when a new version is out", s.check_updates, v => ({ check_updates: v }), "Asks GitHub once a day. Nothing is installed by itself.")),
     h("div.card.stack", null, h("h2", null, "Where to look"), S.sources.map(x => tick(x.name, s.sources.includes(x.id), v => ({ sources: v ? [...s.sources, x.id] : s.sources.filter(y => y !== x.id) }), x.about)),
       S.can_search ? tick("Also let my AI search the web", s.ai_search, v => ({ ai_search: v }), "Finds adverts on employers' own sites. Only your job titles and places are sent, and it uses more of your plan.") : h("p.small.soft", null, "Web search by AI needs a Claude or ChatGPT subscription.")),
     h("div.card.stack", null, h("h2", null, "Email"), s.mail.address ? h("div.row.between", null, h("p", null, "Connected: " + s.mail.address), act("Disconnect", async () => { await api("mail", "DELETE"); await load(); })) : mailForm(load)),

@@ -54,6 +54,8 @@ def reply(p: str) -> dict:
         return {"kind": kind, "summary": "They invite you to an interview on 12 January." if kind == "interview" else "They chose someone else.", "date": "2027-01-12" if kind == "interview" else ""}
     if "Prepare this person for an interview" in p:
         return {"company": "A shop chain.", "check": ["The address"], "topics": ["SQL"], "stories": ["The weekly report"], "questions": ["Who uses the reports?"]}
+    if "The picture is a job advert" in p:
+        return {"text": "Lake Foods\nWe are hiring\nData Analyst, Kandy\nYou will write SQL and build Power BI reports for our shops.\nSend your CV to\njobs@lakefoods.example"}
     if "Read this job advert" in p:
         return {"is_job_advert": True, "role": "Data Analyst", "company": "Lake Foods", "place": "Kandy", "kind": "Full time", "deadline": ""}
     raise SystemExit("unknown task")

@@ -14,7 +14,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, cv, db, interview, llm, mailer, pipeline, secrets, sources
+from . import __version__, cv, db, interview, llm, mailer, pipeline, schedule, secrets, sources, updates
 
 WEB = Path(__file__).parent / "web"
 TOKEN = pysecrets.token_urlsafe(32)
@@ -73,7 +73,7 @@ def get_state():
     s = db.settings()
     facts = db.get("facts")
     return {
-        "version": __version__, "settings": s, "name": (facts or {}).get("name", ""), "has_facts": bool(facts), "has_rules": bool(db.get("rules")),
+        "version": __version__, "newer": updates.newer(), "settings": s, "name": (facts or {}).get("name", ""), "has_facts": bool(facts), "has_rules": bool(db.get("rules")),
         "providers": [{"id": k, "installed": None, **{x: v.get(x) for x in ("name", "kind", "help", "link", "nokey", "needs_base", "needs_command", "web")}}
                       for k, v in llm.PROVIDERS.items()],
         "installed": llm.detect(), "can_search": llm.can_search(), "mail_presets": mailer.PRESETS,
@@ -86,7 +86,15 @@ def get_state():
 def put_settings(changes: dict = Body(...)):
     for locked in ("provider", "mail", "setup_done"):  # these have their own checked routes
         changes.pop(locked, None)
-    return db.save_settings(changes)
+    old = db.settings()
+    s = db.save_settings(changes)
+    if s["when_closed"] != old["when_closed"] or (s["when_closed"] and s["daily_time"] != old["daily_time"]):
+        try:
+            schedule.turn_on(s["daily_time"]) if s["when_closed"] else schedule.turn_off()
+        except ValueError:
+            db.save_settings({"when_closed": old["when_closed"], "daily_time": old["daily_time"]})
+            raise
+    return s
 
 
 @app.post("/api/run")
@@ -124,6 +132,8 @@ def erase():
     if pipeline.state["running"]:
         raise HTTPException(400, "Wait for the current run to finish.")
     provider = db.settings()["provider"].get("id")
+    if db.settings()["when_closed"]:
+        schedule.turn_off()
     secrets.delete("mail")
     if provider:
         secrets.delete("ai:" + provider)
@@ -328,6 +338,19 @@ def add_job(body: dict = Body(...)):
     return {"id": j["id"]}
 
 
+@app.post("/api/read-picture")
+async def read_picture(request: Request):
+    data = b""
+    async for part in request.stream():
+        data += part
+        if len(data) > 5_000_000:
+            raise HTTPException(400, "That picture is too big.")
+    if not data.startswith(b"\xff\xd8\xff"):  # the page turns every picture into a JPEG first
+        raise HTTPException(400, "That file isn't a picture.")
+    from starlette.concurrency import run_in_threadpool
+    return {"text": await run_in_threadpool(sources.read_picture, data)}
+
+
 @app.post("/api/jobs/{job_id}/{action}")
 def act(job_id: str, action: str, body: dict = Body(default={})):
     j = need_job(job_id)
@@ -378,6 +401,10 @@ def act(job_id: str, action: str, body: dict = Body(default={})):
 
 def timer():
     while True:
+        try:
+            updates.look()
+        except Exception:  # a missing notice must never stop the daily check
+            pass
         time.sleep(30)
         try:
             if not pipeline.state["running"] and pipeline.due():

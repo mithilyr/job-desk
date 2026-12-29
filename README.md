@@ -1,140 +1,354 @@
 # Job Desk
 
-A job search desk that runs on your own computer. It reads your CV, asks you what you want, looks for jobs every day, writes an honest application for each one that fits, and sends it from your own email. You prepare for the interviews.
+**A free app that looks for jobs for you, writes your applications, and sends them from your own email.**
 
-It uses the AI you already pay for: a **Claude** or **ChatGPT** subscription, an API key, or a free model on your own computer.
+It runs on your own computer. It uses the AI you already have: a Claude or ChatGPT subscription, an API key, or a free AI on your computer.
 
-![The Job Desk overview page, with invented example data](docs/overview.png)
+[![Tests](https://github.com/mithilyr/job-desk/actions/workflows/test.yml/badge.svg)](https://github.com/mithilyr/job-desk/actions/workflows/test.yml)
+[![Latest version](https://img.shields.io/github/v/release/mithilyr/job-desk?label=version)](https://github.com/mithilyr/job-desk/releases/latest)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 
-*The person and companies in these pictures are invented.*
+### [Download Job Desk](https://github.com/mithilyr/job-desk/archive/refs/heads/main.zip) · [How to install it](#install-it)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark.png">
+  <img src="docs/images/overview.png" alt="The Overview page: the last check, what needs you, and the next interview">
+</picture>
+
+*The person, companies and adverts in all these pictures are made up.*
+
+> [!IMPORTANT]
+> **After you connect your email, Job Desk sends applications by itself.** The setup tells you this before it starts. You can choose to approve each one, and you can press **Pause** at any time.
+
+## On this page
+
+- [What it does](#what-it-does)
+- [Install it](#install-it)
+- [Set it up](#set-it-up)
+- [Use it every day](#use-it-every-day)
+- [When it will not send](#when-it-will-not-send)
+- [Your data](#your-data)
+- [Fix a problem](#fix-a-problem)
+- [Questions people ask](#questions-people-ask)
+- [For developers](#for-developers)
 
 ## What it does
 
-1. **Reads your CV** and copies out the facts. You check them. Everything it writes later comes only from those facts.
-2. **Interviews you** with at least 26 questions, worded for you from your CV: the work you want, what you never want, places, pay, start date, companies to avoid, and how your messages should sound.
-3. **Finds jobs every day**: worldwide remote jobs and jobs in Sri Lanka. You can also paste any advert from LinkedIn, WhatsApp or anywhere else.
-4. **Scores each advert** against your rules and says why it fits, what's missing, and whether it looks like a scam.
-5. **Writes a message and arranges your CV** for each job that fits, then checks both for made-up claims, numbers that aren't yours, and overselling.
-6. **Emails the application** when the advert gives an address, and follows up at most twice.
-7. **Reads employers' replies**, updates your desk, and prepares a brief when you get an interview or test.
+```mermaid
+flowchart LR
+    A[Reads your CV] --> B[Asks what you want]
+    B --> C[Finds jobs every day]
+    C --> D[Writes an application]
+    D --> E[Sends it by email]
+    D --> F[Or gets it ready for a website]
+    E --> G[Reads the replies]
+    G --> H[Helps you prepare for the interview]
+```
 
-> [!IMPORTANT]
-> **Once you connect your email, applications are sent automatically.** Setup tells you before anything goes out. You can turn it off there or in Settings to approve each one, and press **Pause** at any time. The limit is 10 emails a day unless you change it (25 at most).
+- **It knows you.** It reads your CV and asks you at least 26 questions.
+- **It finds jobs every day.** It looks at remote jobs from around the world, and jobs in Sri Lanka.
+- **It is honest.** It only uses facts from your CV. It checks every message for things that are not true.
+- **It keeps track.** It follows up, reads the replies, and tells you about tests and interviews.
 
-### What it can't do
+**What it can't do:**
 
-- **It doesn't fill in website forms.** Most remote job boards only take applications on their own pages. For those, your message and CV are ready under **Needs you**, and you press apply.
-- It doesn't log in to LinkedIn, Indeed or any other site for you.
-- AI makes mistakes. Read what it sends in your name, above all in the first few days.
+- It does not fill in forms on websites. It writes your message and CV, and you press apply.
+- It does not sign in to LinkedIn, Indeed or any other site.
+- AI can make mistakes. Read what it sends, most of all in the first few days.
 
-## Set it up
+## Install it
 
 You need a computer with Windows, macOS or Linux, and about 15 minutes.
 
-### 1. Install Python
+### Step 1. Install Python
 
-Get Python 3.10 or newer from [python.org](https://www.python.org/downloads/). On Windows, tick **Add python.exe to PATH** in the installer.
+1. Go to [python.org/downloads](https://www.python.org/downloads/) and download Python 3.10 or newer.
+2. Open the file you downloaded.
+3. **On Windows, tick "Add python.exe to PATH"** before you press Install.
 
-### 2. Get an AI ready
+### Step 2. Get your AI ready
 
-Pick one:
+Choose **one** of these:
 
-| You have | What to do first |
+| What you have | What to do |
 | --- | --- |
-| A Claude subscription | [Install Claude Code](https://code.claude.com/docs/en/setup), open a terminal, run `claude` once and sign in |
-| A ChatGPT plan | [Install the Codex CLI](https://learn.chatgpt.com/docs/codex/cli), then run `codex login` |
-| An API key (OpenAI, Claude, Gemini, Groq, OpenRouter or another) | Nothing. You paste it during setup |
-| None of these | [Install Ollama](https://ollama.com/download) and download a model. Free and private, but small models judge adverts less well |
+| **A paid Claude plan** | [Install Claude Code](https://code.claude.com/docs/en/setup). Then open a terminal, type `claude`, press Enter and sign in. |
+| **A ChatGPT plan with Codex** | [Install the Codex CLI](https://learn.chatgpt.com/docs/codex/cli). Then open a terminal, type `codex login`, press Enter and sign in. |
+| **An API key** (OpenAI, Claude, Gemini, Groq, OpenRouter) | Nothing now. You paste the key during the setup. |
+| **None of these** | [Install Ollama](https://ollama.com/download) and download a model. It is free and private. Small models make more mistakes. |
 
-### 3. Install Job Desk
+<details>
+<summary>What is a terminal, and how do I open it?</summary>
 
-[Download the ZIP](https://github.com/mithilyr/job-desk/archive/refs/heads/main.zip) and unzip it somewhere it can stay, such as your Documents folder. Or run `git clone https://github.com/mithilyr/job-desk`.
+A terminal is a window where you type commands.
 
-- **Windows:** double-click `install.bat`. It adds a **Job Desk** shortcut to your desktop. If Windows shows "Windows protected your PC", that is because the file came from the internet: you can read it in Notepad first, then choose **More info > Run anyway**.
-- **macOS and Linux:** open a terminal in the folder and run `sh install.sh`, then `./start.sh`.
+- **Windows:** press the Start button, type `PowerShell`, and press Enter.
+- **macOS:** press Command and Space, type `Terminal`, and press Enter.
+- **Linux:** press Ctrl, Alt and T.
 
-### 4. Follow the setup in the app
+</details>
 
-Choose your AI, add your CV, answer the questions, check the rules it wrote, and connect your email.
+### Step 3. Install Job Desk
 
-**Connecting Gmail:** turn on 2-Step Verification, then create an [app password](https://myaccount.google.com/apppasswords) and paste that. Your normal password won't work. Outlook.com and Hotmail addresses can't be used, because Microsoft no longer accepts app passwords for them. You can skip email, and send everything yourself.
+**Windows**
 
-![One of the setup questions](docs/question.png)
+1. [Download Job Desk](https://github.com/mithilyr/job-desk/archive/refs/heads/main.zip).
+2. Right-click the file and choose **Extract All**. Put the folder somewhere it can stay, such as Documents.
+3. Open the folder and double-click **`install.bat`**.
+4. Wait a few minutes. Job Desk opens, and you get a **Job Desk** icon on your desktop.
 
-### Run it every day
+> If Windows says "Windows protected your PC", it is because the file came from the internet. You can open `install.bat` in Notepad to read it first. Then choose **More info** and **Run anyway**.
 
-Job Desk checks once a day while it is open, at the time you choose in Settings. To run it when it's closed, open a terminal in its folder:
+**macOS and Linux**
 
-- **Windows:** `.venv\Scripts\job-desk schedule`
-- **macOS and Linux:** `.venv/bin/job-desk schedule` prints a line to add to cron
+1. [Download Job Desk](https://github.com/mithilyr/job-desk/archive/refs/heads/main.zip) and unzip it somewhere it can stay.
+2. Open a terminal in that folder.
+3. Type `sh install.sh` and press Enter.
+4. Type `./start.sh` to open Job Desk. Use this each time.
+
+## Set it up
+
+Job Desk guides you through seven short steps. You can change every answer later.
+
+### 1. Choose your AI
+
+Click the one you have, then press **Test and use it**. Job Desk never sees your Claude or ChatGPT login.
+
+<img src="docs/images/ai.png" width="640" alt="A page with buttons for each AI: Claude, ChatGPT, API keys, and free ones">
+
+### 2. Add your CV
+
+Choose your CV as a PDF, Word or text file. Your AI copies the facts out of it.
+
+<img src="docs/images/cv.png" width="640" alt="A box to choose your CV file, and a button called Read my CV">
+
+### 3. Check your facts
+
+Read everything and fix what is wrong. **This matters most.** Applications can only use what is written here.
+
+<img src="docs/images/facts.png" width="640" alt="Your name, title, email, phone and summary, in boxes you can change">
+
+### 4. Answer the questions
+
+There are at least 26. They ask what work you want, what you never want, places, pay, and when you can start. Click an answer, or type your own.
+
+<img src="docs/images/question.png" width="640" alt="The question: You built reports at Example Stores. Which job titles do you want next?">
+
+### 5. Check your rules
+
+Job Desk turns your answers into rules. Every advert is checked against them.
+
+<img src="docs/images/rules.png" width="640" alt="A list of rules, job titles, and words that suit you">
+
+### 6. Connect your email
+
+This lets Job Desk send applications and read the replies. You can also skip it and send everything yourself.
+
+<img src="docs/images/email.png" width="640" alt="Boxes for your email address and app password">
+
+**How to connect Gmail:**
+
+1. Turn on [2-Step Verification](https://myaccount.google.com/signinoptions/two-step-verification) in your Google account.
+2. Open [App passwords](https://myaccount.google.com/apppasswords).
+3. Type `Job Desk` as the name and press **Create**.
+4. Google shows a password with 16 letters. Copy it.
+5. Paste it into Job Desk and press **Connect**.
+
+An app password is a special password for one app. Your normal password will not work here. You can delete the app password at any time, and Job Desk can then no longer use your email.
+
+> Outlook.com and Hotmail addresses do not work, because Microsoft no longer allows app passwords for them.
+
+### 7. Start
+
+Read the last page, choose what you want, and press **Start finding jobs**.
+
+<img src="docs/images/start.png" width="640" alt="The last page. It says that applications will be sent automatically, and lets you turn that off">
+
+- **Send automatically:** turn this off to approve each application yourself.
+- **Most applications in one day:** 10 is a good start. The most you can choose is 25.
+- **Let my AI search the web too:** finds jobs on companies' own websites. It uses more of your AI plan.
+- **Also check when this window is closed:** your computer runs the daily check by itself.
+
+The first check can take a while. You can leave it running.
+
+## Use it every day
+
+### See what needs you
+
+Many jobs can only be answered on a website. They wait under **Needs you**, with your message and CV ready.
+
+![The Needs you page: three jobs, with the reason each one waits](docs/images/needs-you.png)
+
+### Look at an application
+
+Open any job to see why it fits, the message, and the CV. You can change the message before it goes.
+
+![A job page with the score, the message, the CV buttons, and the button to send](docs/images/job.png)
+
+**For a job on a website:** press **Copy message**, then **Show the CV file**, then **Apply on their site**. When you finish, press **I applied**.
+
+### See the CV it makes
+
+For each job, Job Desk puts your most useful work first. It never adds anything that is not in your facts. You can also choose to always send your own PDF.
+
+<img src="docs/images/made-cv.png" width="560" alt="A simple one-page CV with summary, work, projects, skills and education">
+
+### Add a job you found
+
+Did you see a job on WhatsApp, LinkedIn or Facebook? Open **Add a job**.
+
+- **If it is text:** paste the text.
+- **If it is a picture:** choose the picture, or paste it with Ctrl+V. Your AI copies the words. Check them, above all the email address, and press **Add it**.
+
+| The picture | What Job Desk reads |
+| --- | --- |
+| <img src="docs/images/poster.png" width="240" alt="A job poster from a made-up company"> | <img src="docs/images/picture.png" width="560" alt="The words from the poster, ready to check"> |
+
+### See why a job was skipped
+
+Open **Openings**, then **Skipped**. Each job has a reason. If a rule is too strict, change it in **My profile**.
+
+![Skipped jobs with reasons, such as asking for 8 years of experience](docs/images/skipped.png)
+
+### Get ready for an interview
+
+When an employer invites you, Job Desk makes a short guide: about the company, likely topics, true stories to tell, and questions to ask.
+
+![An interview brief with topics, stories and questions](docs/images/brief.png)
+
+### Let it run by itself
+
+Open **Settings** and turn on **Also check when this window is closed**. Your computer must be on, and you must be signed in to it. If it was off at the chosen time, the check runs later that day.
+
+![Settings for sending, the daily time, and running when closed](docs/images/settings.png)
 
 ### Update it
 
-Download the new ZIP over the old folder and run the installer again. Your data is kept elsewhere, so it stays.
+Job Desk tells you when there is a new version.
+
+![A message at the top of the Overview page about a new version](docs/images/notice.png)
+
+1. Close Job Desk.
+2. [Download it again](https://github.com/mithilyr/job-desk/archive/refs/heads/main.zip) and copy the new files over the old ones.
+3. Run `install.bat` again (or `sh install.sh`).
+
+Your data is kept in another folder, so you do not lose anything.
+
+## When it will not send
+
+Your AI gives advice, but simple fixed checks decide. Job Desk will **not** email an application by itself if:
+
+- the email address is not written in the advert
+- the advert looks like a scam
+- the closing date has passed
+- it asks for more years of experience than your limit
+- it also asks for a transcript, a test, a video, or anything else besides a CV and a message
+- the message has a number that is not in your facts, or makes you sound better than you are
+- you already applied for that job, or wrote to that company in the last 14 days
+- you reached your limit for the day
+- the job board wants people to apply on its own website
+
+If the internet stops while it is sending, Job Desk asks you to look in your Sent folder. It never sends the same one again by itself.
 
 ## Your data
 
-Everything is in one SQLite database on your computer. There is no Job Desk server, no account and no tracking. The installer creates the same empty database for everyone; its layout is in [`schema.sql`](job_desk/schema.sql).
+**Your data is kept on your computer.** There is no Job Desk account, no Job Desk server, and no tracking.
 
-| System | Folder |
+| Your computer | Where your data is |
 | --- | --- |
 | Windows | `%LOCALAPPDATA%\JobDesk` |
 | macOS | `~/Library/Application Support/JobDesk` |
 | Linux | `~/.local/share/job-desk` |
 
-Passwords and API keys go in your system's own credential store, not in the database. Settings has buttons to save a copy of your data or erase it.
+Your passwords and API keys are kept in your computer's own password store, not in the database.
 
-**What leaves your computer:** your CV facts, your answers, the adverts, and replies from employers you applied to go to the AI you chose, under that company's privacy terms. With Ollama or LM Studio they stay on your computer. Applications go to employers from your own mailbox.
+**What leaves your computer:**
 
-## When it refuses to send
+- **To your AI:** your CV facts, your answers, the adverts, pictures you add, and replies from employers. With Ollama or LM Studio, these stay on your computer.
+- **To employers:** your applications, from your own email.
+- **To job boards:** a search with your job titles and country.
+- **To GitHub:** once a day, a question: "What is the newest version?" You can turn this off.
 
-The AI suggests. Ordinary code decides. An application is not emailed automatically if:
+**To delete everything:** open **Settings**, go to **Your data**, type `ERASE` and press **Erase**. This also stops the daily check. Then delete the Job Desk folder, the desktop icon, and your app password.
 
-- the email address isn't printed in the advert itself
-- it shows signs of a scam, or the deadline has passed
-- it asks for more years of experience than your limit
-- it also wants a transcript, test, video or anything else besides a CV and a message
-- the message has a number that isn't in your facts, oversells you, or fails the fact check twice
-- you already applied for that role, or wrote to that company in the last 14 days
-- the daily limit is reached, or the board asks people to apply on its own site
+## Fix a problem
 
-If the connection drops while sending, it asks you to check your Sent folder and never tries again by itself.
+| Problem | What to do |
+| --- | --- |
+| "Job Desk needs Python 3.10 or newer" | Install Python again and tick **Add python.exe to PATH**. |
+| "The AI isn't signed in, or the key is wrong" | Open a terminal, type `claude` or `codex login`, and sign in. For a key, paste it again in **Settings**. |
+| "Your AI plan's limit has been reached" | Wait. Job Desk carries on at the next check. You can also lower **Adverts to read in one check** in **Settings**. |
+| "The address or app password was not accepted" | Use an app password, not your normal password. See [Connect your email](#6-connect-your-email). |
+| No jobs fit me | Look at **Openings**, then **Skipped**, to see why. Change your rules in **My profile**. |
+| Nothing is sent | Look under **Needs you**. Many adverts have no email address, so you apply on their website. |
+| The picture can't be read | Try a sharper picture, or type the words. With Ollama, you need a model that can see pictures. |
 
-## Using a subscription
+Still stuck? [Ask here](https://github.com/mithilyr/job-desk/issues). Do not post passwords, keys or your CV.
 
-Job Desk runs the official Claude Code or Codex app that you installed and signed in to, unchanged. It never sees your login, and the work counts toward your plan's limits. A daily check reads up to 40 adverts by default; you can lower that in Settings.
+## Questions people ask
 
-These rules belong to each company and can change, so check them if you're unsure: [Claude Code's legal page](https://code.claude.com/docs/en/legal-and-compliance), [OpenAI's terms](https://openai.com/policies/). Google doesn't allow other apps to use a Gemini subscription, so Gemini needs an API key. Job Desk is an independent project. It isn't made or endorsed by Anthropic, OpenAI, Google or any job board.
+**Is it free?**
+Yes. Job Desk is free and open source. You only pay for your own AI, if you use a paid one.
 
-## Job sources
+**Can I use my Claude or ChatGPT subscription?**
+Yes. Job Desk runs the official Claude Code or Codex app that you installed. The work counts toward your plan's limits. The companies can change their rules, so check them if you are not sure: [Claude Code](https://code.claude.com/docs/en/legal-and-compliance), [OpenAI](https://openai.com/policies/).
 
-| Source | Covers |
+**Can I use my Gemini subscription?**
+No. Google does not allow other apps to use it. You can use a Gemini API key.
+
+**Does it only find IT jobs?**
+Remote jobs come from many fields. The Sri Lankan sources are mostly IT. For other work, keep **Let my AI search the web** on, or add jobs yourself.
+
+**Can I use it outside Sri Lanka?**
+Yes. Remote jobs and AI web search work for any country. You can also [add a source for your country](CONTRIBUTING.md).
+
+**Where do the jobs come from?**
+
+| Source | Jobs |
 | --- | --- |
 | [Remotive](https://remotive.com), [Remote OK](https://remoteok.com), [Himalayas](https://himalayas.app), [Arbeitnow](https://www.arbeitnow.com) | Remote jobs |
-| [Jobicy](https://jobicy.com), [We Work Remotely](https://weworkremotely.com) | Remote jobs, applied to on their own sites |
+| [Jobicy](https://jobicy.com), [We Work Remotely](https://weworkremotely.com) | Remote jobs. You apply on their websites |
 | [ITPro.lk](https://itpro.lk) | IT jobs in Sri Lanka |
 | [sri-lanka-software-jobs](https://github.com/Senadeera-NK/sri-lanka-software-jobs) | Links to software jobs in Sri Lanka |
-| AI web search (needs a Claude or ChatGPT subscription; you choose during setup) | Employers' own careers pages |
+| AI web search | Companies' own websites. Needs a Claude or ChatGPT subscription |
 
-The Sri Lankan sources are mostly IT jobs. For other fields, keep AI web search on, or paste adverts in. Want your country added? See [CONTRIBUTING.md](CONTRIBUTING.md): a source is one short function.
+**Who made it?**
+[Mithil Rajapakse](https://github.com/mithilyr), in Sri Lanka. It is not made or approved by Anthropic, OpenAI, Google or any job board.
 
 ## For developers
 
-Python with FastAPI and SQLite, and a plain JavaScript page shown in a desktop window.
+<details>
+<summary>How the code is organised, and how to run the tests</summary>
 
-| File | Does |
+Python with FastAPI and SQLite, and a plain JavaScript page in a desktop window. There is no build step.
+
+| File | What it does |
 | --- | --- |
-| `llm.py` | Runs whichever AI is chosen and checks its JSON |
-| `cv.py`, `interview.py` | CV facts, the PDF, the setup questions and the rules |
-| `sources.py` | Job boards |
-| `pipeline.py` | The daily run. `why_not` holds the sending checks |
-| `mailer.py` | Sending, and reading replies |
-| `server.py`, `web/` | The local app |
+| `llm.py` | Runs the chosen AI and checks its JSON |
+| `cv.py`, `interview.py` | CV facts, the PDF, the questions and the rules |
+| `sources.py` | Job boards, web pages and pictures |
+| `pipeline.py` | The daily check. `why_not` holds the sending checks |
+| `mailer.py` | Sends email and reads replies |
+| `schedule.py` | Runs the check when the window is closed |
+| `updates.py` | Asks GitHub for the newest version |
+| `server.py`, `web/` | The app itself |
+| `schema.sql` | The database, the same for everyone |
 
-Run the tests with `pip install -e ".[dev]"` and `pytest`.
+```sh
+git clone https://github.com/mithilyr/job-desk
+cd job-desk
+pip install -e ".[dev]"
+pytest
+```
+
+Commands without a window: `job-desk run` checks now, `job-desk schedule` turns the daily check on, `job-desk unschedule` turns it off.
+
+</details>
+
+Want to help? Read [CONTRIBUTING.md](CONTRIBUTING.md). Found a security problem? Read [SECURITY.md](SECURITY.md).
+
+If Job Desk helps you, a star on this page helps other people find it.
 
 ## Licence
 
-[MIT](LICENSE). The bundled fonts, Outfit and Liberation Sans, are under the [SIL Open Font License](docs/licenses).
-
-Made by [Mithil Rajapakse](https://github.com/mithilyr) in Sri Lanka.
+[MIT](LICENSE): you can use it, change it and share it. The fonts, Outfit and Liberation Sans, use the [SIL Open Font License](docs/licenses).
