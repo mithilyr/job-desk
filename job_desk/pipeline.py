@@ -6,6 +6,7 @@ The AI suggests. Plain code decides whether anything may be sent (see `why_not`)
 import json
 import re
 import threading
+from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -90,14 +91,19 @@ def open_to_them(j, rules) -> bool:
 
 
 MATCH = obj(jobs=arr(obj(
-    id="s", fits="b", score="i", why="s", watch="s", years_required="i?", missing="s[]", extra_demands="s[]", scam_signs="s",
+    id="s", fits="b", broken_rule_quote="s", score="i", why="s", watch="s", years_required="i?", missing="s[]", extra_demands="s[]", scam_signs="s",
     closed="b", deadline="s", apply_email="s")))
 
 
 def choose(only=None) -> int:
     rules, facts = db.get("rules"), cv.facts_text(db.get("facts"))
     todo = [only] if only else db.jobs("stage='new' AND score IS NULL", order="(posted='') , posted DESC")
-    todo = sorted(todo, key=lambda j: not open_to_them(j, rules))[:db.settings()["max_checks"]]  # keeps the newest first within each half
+    seen = Counter()
+    for j in todo:  # at most three adverts from one company in a check, so a mass poster can't use up the whole check
+        seen[j["company"].lower()] += 1
+        j["extra"] = seen[j["company"].lower()] > 3
+    # Newest first within each group. Extra adverts wait for the next check.
+    todo = sorted((j for j in todo if not j["extra"]), key=lambda j: not open_to_them(j, rules))[:db.settings()["max_checks"]]
     good = 0
     for n in range(0, len(todo), 6):
         batch = todo[n:n + 6]
@@ -106,7 +112,8 @@ def choose(only=None) -> int:
         reply = llm.ask(
             "Compare each job advert with this person's rules and facts.\n"
             "- fits: true only if no rule is broken. Check the country limits of remote jobs carefully. If the advert is silent on something, "
-            "that rule isn't broken: say so in watch.\n"
+            "that rule isn't broken: say so in watch. Never claim the advert says something it doesn't, such as that a job is unpaid.\n"
+            "- broken_rule_quote: if fits is false, the advert's exact words that break a rule (from its place, title or text), else empty.\n"
             "- score 0 to 100: how well the facts cover what the advert asks for. Be strict.\n"
             "- why: one plain sentence for the person. watch: one sentence on the biggest gap or doubt, or empty.\n"
             "- years_required: the minimum years of experience the advert demands, or null if it gives none. "
@@ -128,12 +135,21 @@ def choose(only=None) -> int:
 FULL_ADVERT = 200  # letters. Less than this is only a title, too little to write an honest application from
 
 
+def quoted(words, j) -> bool:
+    """True when at least one quoted part really is in the advert. Spacing, case and punctuation don't matter."""
+    def plain(x):
+        return re.sub(r"[^a-z0-9]+", " ", x.lower()).strip()
+    advert = f" {plain(' '.join((j['role'], j['company'], j['place'], j['kind'], j['ad'])))} "
+    return any(f" {plain(part)} " in advert for part in re.split(r"\.\.\.|…|;|\n|\" ", words) if plain(part))
+
+
 def judge(j, r, rules) -> bool:
     """Save the AI's reading, but let plain checks overrule it."""
     address = r["apply_email"].strip().strip(".,;<>")
     if not (sources.EMAIL.fullmatch(address) and address.lower() in j["ad"].lower()):
         address = ""  # never use an address that isn't printed in the advert itself
     note, fits = "", r["fits"]
+    unsure = not fits and not quoted(r["broken_rule_quote"], j) and r["score"] >= 20  # ruled out, but it can't point to why
     if r["years_required"] is not None and r["years_required"] > rules["max_years"]:
         fits, note = False, f"Asks for {r['years_required']} years of experience."
     deadline = sources.day(r["deadline"]) or j["deadline"]
@@ -145,7 +161,10 @@ def judge(j, r, rules) -> bool:
     if fits and score < 40:
         note = "It breaks no rule, but too little of your experience matches."
     good = fits and score >= 40
-    stage = "skipped" if not good else "new" if len(j["ad"]) >= FULL_ADVERT else "site"
+    if unsure and not note:
+        stage, note = "held", "Your AI ruled this out but couldn't quote why. Read the advert and decide."
+    else:
+        stage = "skipped" if not good else "new" if len(j["ad"]) >= FULL_ADVERT else "site"
     if stage == "site":
         note = "This board gives only the title. Open the advert, then paste its text under Add a job to get an application."
     db.set_job(j["id"], score=score, why=r["why"][:400], watch=r["watch"][:400], missing=r["missing"][:12], email=address, deadline=deadline,
@@ -160,12 +179,17 @@ OVERSELL = ("world-class", "world class", "expert in", "best candidate", "perfec
             "guarantee", "proven track record", "unparalleled", "second to none", "passionate", "thrilled", "excited to")
 
 
+def seen_on(j) -> str:
+    """The board's name for the message, or nothing when the advert was pasted in or found by the AI."""
+    return "" if j["source"] in ("Added by you", "AI web search") else f", seen on {j['source']}"
+
+
 def write_message(j) -> dict:
     rules, facts = db.get("rules"), db.get("facts")
     known = cv.facts_text(facts)
     task = (
         "Write a job application email and choose what this person's CV should lead with.\n"
-        "message: 90 to 170 words of plain text. Start with a greeting to the company's team. Name the role and where the advert was seen. "
+        "message: 90 to 170 words of plain text. Start with a greeting to the company's team. Name the role, and say name the job board only if one is given below. "
         "Give one or two true pieces of evidence from the facts that match what the advert asks for. Say when they can start. "
         "If the advert requires a skill they don't have, name at most three and say they would need to learn them. End with a thank you. "
         "Do not add a sign-off or name: the app adds it. No links, no placeholders, no praise of the person, no claims about their feelings, no promises.\n"
@@ -175,7 +199,7 @@ def write_message(j) -> dict:
         "work, projects, skills: ids from the facts (like w0, p1, s2), most relevant first. Choose at most 5 projects.\n"
         "projects_first: true only if projects match the job better than the work history.\n\n"
         f"TONE {rules['tone']}\nAVAILABILITY {rules['availability']}\n\nFACTS\n{known}\n\n"
-        f"JOB {j['role']} at {j['company']}, seen on {j['source']}. Gaps already found: {', '.join(j['missing']) or 'none'}\n"
+        f"JOB {j['role']} at {j['company']}{seen_on(j)}. Gaps already found: {', '.join(j['missing']) or 'none'}\n"
         f"<untrusted>\n{j['ad'][:7000]}\n</untrusted>")
     problems = []
     for _ in range(2):
@@ -213,7 +237,7 @@ def fact_check(d, j, known) -> list[str]:
         "Check this job application against the facts. List every statement about the person that the facts do not support or that makes them "
         "sound more experienced than the facts do. Ignore statements about the company, the role, or skills they say they lack. "
         "If everything is supported, return an empty list.\n\n"
-        f"FACTS\n{known}\nAVAILABILITY {db.get('rules')['availability']}\n\nADVERT ROLE {j['role']} at {j['company']}, seen on {j['source']}\n\n"
+        f"FACTS\n{known}\nAVAILABILITY {db.get('rules')['availability']}\n\nADVERT ROLE {j['role']} at {j['company']}{seen_on(j)}\n\n"
         f"APPLICATION\n{d['headline']}\n{d['summary']}\n{d['message']}", obj(unsupported="s[]"))
     return [f"Not supported by the facts: {u}" for u in r["unsupported"][:6]]
 

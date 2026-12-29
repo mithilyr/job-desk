@@ -234,7 +234,10 @@ def _post(url, headers, body, timeout) -> dict:
         raise AIError(f"Could not reach the AI: {type(e).__name__}. If it runs on this computer, check that it is open.") from None
     if r.status_code != 200:
         raise AIError(_explain(f"{r.status_code} {r.text[:400]}"))
-    return r.json()
+    try:
+        return r.json()
+    except ValueError:
+        raise AIError("That address answered, but not like an AI service. Check the API address in Settings.") from None
 
 
 def _key(p) -> str:

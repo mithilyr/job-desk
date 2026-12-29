@@ -39,7 +39,8 @@ def reply(p: str) -> dict:
         for i, ad in re.findall(r'<untrusted id="(\w+)">(.*?)</untrusted>', p, re.S):
             email = re.search(r"[\w.]+@[\w.]+\w", ad)
             years = re.search(r"(\d+)\+? years", ad)
-            out.append({"id": i, "fits": True, "score": 78, "why": "Your sales reports match the reporting work.", "watch": "", "years_required": int(years[1]) if years else None,
+            unpaid = "CLAIM" in ad or "unpaid" in ad
+            out.append({"id": i, "fits": not unpaid, "broken_rule_quote": "unpaid" if unpaid else "", "score": 78, "why": "Your sales reports match the reporting work.", "watch": "", "years_required": int(years[1]) if years else None,
                         "missing": [], "extra_demands": [], "scam_signs": "Asks for a registration fee." if "fee" in ad else "", "closed": False, "deadline": "",
                         "apply_email": "invented@nowhere.test" if "INVENT" in ad else email[0] if email else ""})
         return {"jobs": out}

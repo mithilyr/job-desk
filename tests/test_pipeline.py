@@ -228,3 +228,28 @@ def test_web_search_results_are_checked_on_the_real_page(desk, monkeypatch):
     monkeypatch.setattr(sources, "fetch_page", lambda url: "We need a data analyst." if "real" in url else "Page not found")
     out = list(sources.ai_search(fake_ai.RULES))
     assert [(j["company"], j["place"]) for j in out] == [("Real Ltd", "Colombo")]
+
+
+def test_messages_never_say_the_advert_was_added_by_you(desk, monkeypatch):
+    prompts, real = [], fake_ai.reply
+    monkeypatch.setattr(fake_ai, "reply", lambda p: prompts.append(p) or real(p))
+    for source in ("Added by you", "AI web search", "ITPro.lk"):
+        pipeline.prepare(db.job(desk.add(company=source, source=source)) | {"company": "X"})
+    asked = [p for p in prompts if "JOB Data Analyst at X" in p]
+    assert "seen on" not in asked[0] and "seen on" not in asked[1] and "seen on ITPro.lk" in asked[2]
+
+
+def test_a_job_is_only_ruled_out_by_words_that_are_in_the_advert(desk):
+    invented, real = desk.add(company="A", ad="SQL reporting. CLAIM"), desk.add(company="B", ad="This role is unpaid.")
+    pipeline.choose()
+    assert db.job(invented)["stage"] == "held" and db.job(real)["stage"] == "skipped"
+    pipeline.run()
+    assert desk.sent == [] and db.job(invented)["stage"] == "held"
+
+
+def test_one_company_cannot_fill_a_whole_check(desk):
+    for n in range(8):
+        desk.add(company="Mass Poster", role=f"Data Analyst {n}")
+    other = desk.add(company="Someone Else")
+    pipeline.choose()
+    assert db.job(other)["score"] is not None and len(db.jobs("company='Mass Poster' AND score IS NOT NULL")) == 3
