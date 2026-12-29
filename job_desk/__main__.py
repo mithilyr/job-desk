@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import webbrowser
+from pathlib import Path
 
 from . import __version__, db
 
@@ -61,12 +62,17 @@ def open_app(use_browser):
         time.sleep(0.05)
     url = f"http://127.0.0.1:{port}/open?t={server.TOKEN}"
     if not use_browser:
+        if sys.platform == "win32":  # without this the taskbar treats the window as Python, not as Job Desk
+            import ctypes
+
+            from .shortcut import APP_ID
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
         try:
             import webview
             webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
             webview.create_window("Job Desk", url, width=1280, height=860, min_size=(400, 560),
                                   text_select=True, background_color="#f0efea")
-            webview.start()
+            webview.start(icon=str(Path(__file__).parent / "web" / "icon.ico"))
             return
         except Exception as e:  # no window toolkit (common on Linux): the browser works the same
             print(f"Opening in your browser instead ({type(e).__name__}).")

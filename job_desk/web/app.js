@@ -46,7 +46,7 @@ function act(label, work, { main, plain, busy = "Working" } = {}) {
 }
 const field = (label, input, help) => h("label", null, label, input, help ? h("div.small.soft", null, help) : null);
 const lines = s => s.split("\n").map(x => x.trim()).filter(Boolean);
-const fmt = d => { if (!d) return ""; const x = new Date(d.length === 10 ? d + "T12:00" : d); return isNaN(x) ? "" : x.toLocaleDateString(undefined, { day: "numeric", month: "short" }); };
+const fmt = d => { if (!d) return ""; const x = new Date(d.length === 10 ? d + "T12:00" : d); return isNaN(x) ? "" : x.toLocaleDateString("en-GB", { day: "numeric", month: "short" }); };
 
 // ---------- setup ----------
 
@@ -102,7 +102,7 @@ function providerForm(done) {
   return box;
 }
 
-const stepAI = go => h("div.stack", null, h("h1", null, "Which AI should do the work?"),
+const stepAI = go => h("div.stack", null, h("p.soft", null, "Welcome. Job Desk is made in Sri Lanka, for Sri Lankan job seekers first. It also finds remote jobs for people anywhere."), h("h1", null, "Which AI should do the work?"),
   h("p.soft", null, "Job Desk uses your own AI account. It never sees your login, and nothing goes to the people who made this app."), providerForm(() => go("cv")));
 
 function stepCV(go) {
@@ -263,7 +263,7 @@ function overview() {
   const stat = (label, value, note, to) => h("button.stat", { onclick: to }, h("span.small.soft", null, label), h("b", null, String(value)), h("span.small", null, note));
   const next = jobs.filter(j => ["offer", "interview", "test"].includes(j.stage)), groups = [["to-send", "To send"], ["waiting", "Waiting"], ["test", "Tests"], ["interview", "Interviews and offers"], ["closed", "Closed"]];
   const inGroup = g => live.filter(j => GROUP[j.stage] === g || (g === "interview" && j.stage === "offer"));
-  return [h("div", null, h("div.soft", null, new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })), h("h1", null, `Hello, ${S.name.split(" ")[0]}`)), S.newer ? h("div.notice.row.between", null, h("span", null, `Version ${S.newer} of Job Desk is out. You have ${S.version}.`), h("a", { href: "https://github.com/mithilyr/job-desk/releases/latest" }, "See what's new and how to update")) : null, runCard(),
+  return [h("div", null, h("div.soft", null, new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })), h("h1", null, `Hello, ${S.name.split(" ")[0]}`)), S.newer ? h("div.notice.row.between", null, h("span", null, `Version ${S.newer} of Job Desk is out. You have ${S.version}.`), h("a", { href: "https://github.com/mithilyr/job-desk/releases/latest" }, "See what's new and how to update")) : null, runCard(),
     h("div.stats", null, stat("Needs you", yours().length, "to look at or apply", () => show("yours")), stat("Waiting to hear", n(j => j.stage === "applied"), "applications", () => { filter.app = "applied"; show("applications"); }),
       stat("Tests", n(j => j.stage === "test"), "to finish", () => { filter.app = "test"; show("applications"); }), stat("Interviews", n(j => j.stage === "interview"), "to prepare for", () => { filter.app = "interview"; show("applications"); }), stat("Offers", n(j => j.stage === "offer"), "to decide on", () => { filter.app = "offer"; show("applications"); })),
     next.length ? h("div.stack", null, h("h2", null, "Coming up"), jobList(next, "")) : null,

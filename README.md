@@ -1,8 +1,8 @@
 # Job Desk
 
-**A free app that looks for jobs for you, writes your applications, and sends them from your own email.**
+**A free job search app, made in Sri Lanka for Sri Lankan job seekers.** It looks for jobs, writes your applications, and sends them from your own email.
 
-It runs on your own computer. It uses the AI you already have: a Claude or ChatGPT subscription, an API key, or a free AI on your computer.
+It works in other countries too. It runs on your own computer. It uses the AI you already have: a Claude or ChatGPT subscription, an API key, or a free AI on your computer.
 
 [![Tests](https://github.com/mithilyr/job-desk/actions/workflows/test.yml/badge.svg)](https://github.com/mithilyr/job-desk/actions/workflows/test.yml)
 [![Latest version](https://img.shields.io/github/v/release/mithilyr/job-desk?label=version)](https://github.com/mithilyr/job-desk/releases/latest)
@@ -22,6 +22,7 @@ It runs on your own computer. It uses the AI you already have: a Claude or ChatG
 
 ## On this page
 
+- [Made for Sri Lankans](#made-for-sri-lankans)
 - [What it does](#what-it-does)
 - [Install it](#install-it)
 - [Set it up](#set-it-up)
@@ -32,11 +33,20 @@ It runs on your own computer. It uses the AI you already have: a Claude or ChatG
 - [Questions people ask](#questions-people-ask)
 - [For developers](#for-developers)
 
+## Made for Sri Lankans
+
+- **Local jobs:** it checks ITPro.lk, and a list of software jobs on topjobs and other Sri Lankan sites, every day.
+- **Remote jobs you can do from here:** it looks for jobs open to people in Sri Lanka, and checks each advert for limits such as "US only".
+- **WhatsApp and Facebook posters:** add the picture, and your AI copies the words.
+- **Any field:** the local sites are mostly IT. For other work, let your AI search the web for you, or add the jobs you find.
+
+**Not in Sri Lanka?** Job Desk still works for you. It learns your country from your CV and answers, and looks for remote jobs open to you.
+
 ## What it does
 
 1. **It reads your CV** and copies the facts. You check them.
 2. **It asks what you want**, with at least 26 questions.
-3. **It finds jobs every day:** remote jobs from around the world, and jobs in Sri Lanka.
+3. **It finds jobs every day:** jobs in Sri Lanka, and remote jobs from around the world.
 4. **It checks each advert** against your rules, and tells you why it fits or not.
 5. **It writes an application** for each job that fits. It only uses your facts, and checks the message for things that are not true.
 6. **It sends the application** from your email. If the job needs a website form, it gets your message and CV ready for you.
@@ -87,7 +97,7 @@ A terminal is a window where you type commands.
 1. [Download Job Desk](https://github.com/mithilyr/job-desk/archive/refs/heads/main.zip).
 2. Right-click the file and choose **Extract All**. Put the folder somewhere it can stay, such as Documents.
 3. Open the folder and double-click **`install.bat`**.
-4. Wait a few minutes. Job Desk opens, and you get a **Job Desk** icon on your desktop.
+4. Wait a few minutes. Job Desk opens, and you get a **Job Desk** icon on your desktop. To keep it on your taskbar, right-click the icon and choose **Pin to taskbar**.
 
 > If Windows says "Windows protected your PC", it is because the file came from the internet. You can open `install.bat` in Notepad to read it first. Then choose **More info** and **Run anyway**.
 
@@ -298,10 +308,10 @@ Yes. Remote jobs and AI web search work for any country. You can also [add a sou
 
 | Source | Jobs |
 | --- | --- |
-| [Remotive](https://remotive.com), [Remote OK](https://remoteok.com), [Himalayas](https://himalayas.app), [Arbeitnow](https://www.arbeitnow.com) | Remote jobs |
-| [Jobicy](https://jobicy.com), [We Work Remotely](https://weworkremotely.com) | Remote jobs. You apply on their websites |
 | [ITPro.lk](https://itpro.lk) | IT jobs in Sri Lanka |
 | [sri-lanka-software-jobs](https://github.com/Senadeera-NK/sri-lanka-software-jobs) | Links to software jobs in Sri Lanka |
+| [Remotive](https://remotive.com), [Remote OK](https://remoteok.com), [Himalayas](https://himalayas.app), [Arbeitnow](https://www.arbeitnow.com) | Remote jobs |
+| [Jobicy](https://jobicy.com), [We Work Remotely](https://weworkremotely.com) | Remote jobs. You apply on their websites |
 | AI web search | Companies' own websites. Needs a Claude or ChatGPT subscription |
 
 **Who made it?**

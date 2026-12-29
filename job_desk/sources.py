@@ -160,14 +160,14 @@ def _pay(salary) -> str:
 
 
 SOURCES = {
+    "itpro_lk": ("ITPro.lk", "Sri Lanka, IT jobs", itpro_lk),
+    "lk_software": ("Sri Lanka software jobs", "Sri Lanka, links to adverts on topjobs and other sites", lk_software),
     "remotive": ("Remotive", "Worldwide remote", remotive),
     "remoteok": ("Remote OK", "Worldwide remote", remoteok),
     "himalayas": ("Himalayas", "Worldwide remote", himalayas),
     "jobicy": ("Jobicy", "Worldwide remote, apply on their site", jobicy),
     "weworkremotely": ("We Work Remotely", "Worldwide remote, apply on their site", weworkremotely),
     "arbeitnow": ("Arbeitnow", "Remote jobs from Europe", arbeitnow),
-    "itpro_lk": ("ITPro.lk", "Sri Lanka, IT jobs", itpro_lk),
-    "lk_software": ("Sri Lanka software jobs", "Sri Lanka, links to adverts on topjobs and other sites", lk_software),
 }
 
 
