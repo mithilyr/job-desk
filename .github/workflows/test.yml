@@ -1,0 +1,37 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.10", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install ".[dev]"
+      - run: ruff check .
+      - run: pytest -q
+  install:
+    # The installer people double-click, run on a clean Windows computer.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: cmd /c install.bat
+        env:
+          JOB_DESK_NO_PAUSE: "1"
+      - run: |
+          & .venv\Scripts\job-desk.exe --version
+          if (-not (Test-Path ([Environment]::GetFolderPath('Desktop') + '\Job Desk.lnk'))) { throw 'no shortcut' }

@@ -1,0 +1,380 @@
+// Job Desk's window. Plain JavaScript, no build step.
+// Everything on screen goes through h(), which only ever creates text nodes, so an advert can't inject markup.
+
+const root = document.getElementById("app");
+let S = null, jobs = [], page = "overview", openId = null, filter = {};
+
+function h(tag, props, ...kids) {
+  const [name, ...classes] = tag.split(".");
+  const el = document.createElement(name || "div");
+  if (classes.length) el.className = classes.join(" ");
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "value" || k === "checked") el[k] = v;
+    else if (k === "href") { if (/^(https?:|\/|blob:)/.test(v)) { el.href = v; if (!v.startsWith("/")) { el.target = "_blank"; el.rel = "noopener"; } } }
+    else if (k === "width") el.style.width = v;
+    else if (k === "style") el.style.cssText = v; // set through the DOM, because the page allows no inline styles
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  el.append(...kids.flat(9).filter(x => x !== null && x !== undefined && x !== false));
+  return el;
+}
+
+async function api(path, method = "GET", body, headers = {}) {
+  const raw = body instanceof Blob;
+  const r = await fetch("/api/" + path, { method, headers: { "X-Job-Desk": "1", ...(body && !raw ? { "Content-Type": "application/json" } : {}), ...headers }, body: body ? (raw ? body : JSON.stringify(body)) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Something went wrong. Try again.");
+  return data;
+}
+
+let toastTimer;
+function toast(text) {
+  const t = document.getElementById("toast");
+  t.textContent = text; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.textContent = ""), 6000);
+}
+
+// A button that shows it is working, and shows the error if it fails.
+function act(label, work, { main, plain, busy = "Working" } = {}) {
+  const b = h("button" + (main ? ".main" : plain ? ".plain" : ""), { type: "button", onclick: async () => {
+    b.disabled = true; b.replaceChildren(h("span.spin"), busy);
+    try { await work(); } catch (e) { toast(e.message); }
+    if (b.isConnected) { b.disabled = false; b.replaceChildren(label); }
+  } }, label);
+  return b;
+}
+const field = (label, input, help) => h("label", null, label, input, help ? h("div.small.soft", null, help) : null);
+const lines = s => s.split("\n").map(x => x.trim()).filter(Boolean);
+const fmt = d => { if (!d) return ""; const x = new Date(d.length === 10 ? d + "T12:00" : d); return isNaN(x) ? "" : x.toLocaleDateString(undefined, { day: "numeric", month: "short" }); };
+
+// ---------- setup ----------
+
+const STEPS = ["ai", "cv", "facts", "questions", "rules", "mail", "start"];
+let step = null;
+
+function firstStep(qs) {
+  if (!S.settings.provider.id) return "ai";
+  if (!S.has_facts) return "cv";
+  if (!qs.length) return "facts";
+  if (!S.has_rules) return "questions";
+  return S.settings.mail.address ? "start" : "rules";
+}
+
+async function setup() {
+  const qs = await api("questions");
+  step = step || firstStep(qs);
+  const go = async s => { step = s; await load(); };
+  const view = await { ai: stepAI, cv: stepCV, facts: stepFacts, questions: () => stepQuestions(qs, go), rules: stepRules, mail: stepMail, start: stepStart }[step](go);
+  const at = STEPS.indexOf(step);
+  root.replaceChildren(h("div.setup", null,
+    h("div.row.between", null, h("div.brand", { style: "margin:0" }, h("img", { src: "/icon.svg", alt: "" }), h("span", null, "Job Desk")),
+      at > 0 ? h("button.plain", { onclick: () => go(STEPS[at - 1]) }, "Back") : null),
+    h("div.steps", { role: "img", "aria-label": `Step ${at + 1} of ${STEPS.length}` }, STEPS.map((_, i) => h("i" + (i <= at ? ".on" : "")))), view));
+  scrollTo(0, 0);
+}
+
+function providerForm(done) {
+  let pick = S.settings.provider.id || (S.installed.claude ? "claude" : S.installed.codex ? "codex" : "");
+  const box = h("div.stack");
+  const draw = () => {
+    const p = S.providers.find(x => x.id === pick), saved = S.settings.provider.id === pick ? S.settings.provider : {};
+    const key = h("input", { type: "password", autocomplete: "off", placeholder: saved.id ? "Saved. Paste a new key to replace it" : "" });
+    const model = h("input", { value: saved.model || "", list: "models", autocomplete: "off" }), names = h("datalist", { id: "models" });
+    const base = h("input", { value: saved.base || "", placeholder: "https://" }), command = h("input", { value: saved.command || "" });
+    const body = () => ({ id: pick, model: model.value, base: base.value, command: command.value, key: key.value });
+    const button = x => h("button", { type: "button", "aria-pressed": String(x.id === pick), onclick: () => { pick = x.id; draw(); } }, x.name,
+      h("small", null, x.kind === "cli" && !x.needs_command ? (S.installed[x.id] ? "Installed on this computer" : "Not installed yet") : x.nokey ? "No account needed" : x.needs_command ? "For other tools" : "Pay for what you use"));
+    box.replaceChildren(
+      h("h3", null, "Use a subscription you already pay for"), h("div.choice", null, S.providers.filter(x => x.kind === "cli").map(button)),
+      h("h3", null, "Or use a key, or a free model on this computer"), h("div.choice", null, S.providers.filter(x => x.kind === "api").map(button)),
+      p ? h("div.card.stack", null,
+        p.help ? h("p", null, p.help) : null,
+        p.link ? h("a", { href: p.link }, p.kind === "cli" ? "How to install it" : p.nokey ? "Get the app" : "Get a key") : null,
+        p.kind === "api" && !p.nokey ? field("API key", key, "Kept in your computer's own password store.") : null,
+        p.needs_base ? field("API address", base) : null, p.needs_command ? field("Command", command) : null,
+        p.needs_command ? null : field(p.kind === "cli" ? "Model (optional)" : "Model", model, p.kind === "cli" ? "Leave empty to use your account's default." : "Bigger models judge adverts better."), names,
+        h("div.row", null,
+          p.kind === "api" ? act("List models", async () => { const r = await api("models", "POST", body()); names.replaceChildren(...r.models.map(m => h("option", { value: m }))); toast(`${r.models.length} models found. Pick one in the Model box.`); model.focus(); }) : null,
+          act("Test and use it", async () => { await api("provider", "POST", body()); toast("It works."); await done(); }, { main: true, busy: "Testing, up to a minute" }))) : null);
+  };
+  draw();
+  return box;
+}
+
+const stepAI = go => h("div.stack", null, h("h1", null, "Which AI should do the work?"),
+  h("p.soft", null, "Job Desk uses your own AI account. It never sees your login, and nothing goes to the people who made this app."), providerForm(() => go("cv")));
+
+function stepCV(go) {
+  const file = h("input", { type: "file", accept: ".pdf,.docx,.txt,.md" });
+  return h("div.stack", null, h("h1", null, "Add your CV"),
+    h("p.soft", null, "Your AI copies the facts out of it. You check them next. Everything written for you later comes only from these facts."),
+    h("div.card.stack", null, field("CV file (PDF, Word or text)", file),
+      h("div.row", null, act("Read my CV", async () => {
+        const f = file.files[0]; if (!f) throw new Error("Choose your CV file first.");
+        await api("cv", "POST", f, { "X-File-Name": encodeURIComponent(f.name) }); await go("facts");
+      }, { main: true, busy: "Reading, about a minute" }))));
+}
+
+function factsForm(f) {
+  const t = (o, k, rows) => rows ? h("textarea", { rows, value: o[k], oninput: e => (o[k] = e.target.value) }) : h("input", { value: o[k], oninput: e => (o[k] = e.target.value) });
+  const list = (o, k, rows = 3) => h("textarea", { rows: Math.max(rows, o[k].length + 1), value: o[k].join("\n"), oninput: e => (o[k] = lines(e.target.value)) });
+  const box = h("div.stack");
+  const group = (title, key, blank, fields) => h("div.card.stack", null, h("h2", null, title),
+    f[key].map((x, i) => h("details", null, h("summary", null, Object.values(x).find(v => typeof v === "string" && v) || "New"),
+      h("div.stack", { style: "padding:14px 0" }, fields(x), h("div", null, h("button", { type: "button", onclick: () => { f[key].splice(i, 1); draw(); } }, "Remove"))))),
+    h("div", null, h("button", { type: "button", onclick: () => { f[key].push(structuredClone(blank)); draw(); } }, "Add")));
+  const draw = () => box.replaceChildren(
+    h("div.card.stack", null, h("h2", null, "You"), h("div.cols", null, field("Name", t(f, "name")), field("Current title or field", t(f, "headline")), field("Email", t(f, "email")), field("Phone", t(f, "phone")), field("Place", t(f, "location"))),
+      field("Links, one per line", list(f, "links", 2)), field("Summary", t(f, "summary", 3))),
+    group("Work", "work", { title: "", company: "", dates: "", bullets: [] }, x => [h("div.cols", null, field("Title", t(x, "title")), field("Company", t(x, "company")), field("Dates", t(x, "dates"))), field("What you did, one per line", list(x, "bullets"))]),
+    group("Projects", "projects", { name: "", note: "", dates: "", bullets: [], tools: "" }, x => [h("div.cols", null, field("Name", t(x, "name")), field("Note", t(x, "note")), field("Dates", t(x, "dates"))), field("What you did, one per line", list(x, "bullets")), field("Tools", t(x, "tools"))]),
+    group("Education", "education", { title: "", place: "", dates: "", notes: "" }, x => [h("div.cols", null, field("Course", t(x, "title")), field("Place", t(x, "place")), field("Dates", t(x, "dates"))), field("Notes", t(x, "notes", 2))]),
+    group("Skills", "skills", { group: "", items: "" }, x => [field("Group", t(x, "group")), field("Skills", t(x, "items", 2))]),
+    h("div.card.stack", null, h("h2", null, "Other"), field("Awards, certificates and languages, one per line", list(f, "other"))));
+  draw();
+  return box;
+}
+
+async function stepFacts(go) {
+  const f = await api("facts");
+  if (!f) return stepCV(go);
+  return h("div.stack", null, h("h1", null, "Check your facts"), h("p.soft", null, "Fix anything that's wrong. Applications can only use what is written here."), factsForm(f),
+    h("div.row", null, act("These are right", async () => { await api("facts", "PUT", f); if (!(await api("questions")).length) await api("questions", "POST"); step = "questions"; qAt = 0; await load(); }, { main: true, busy: "Writing your questions, about a minute" }),
+      h("a.btn", { href: "/api/facts/preview", target: "_blank" }, "See it as a CV")));
+}
+
+let qAt = null;
+function stepQuestions(qs, go) {
+  if (!qs.length) { step = "facts"; return stepFacts(go); }
+  if (qAt === null) { qAt = qs.findIndex(q => q.answer === null); if (qAt < 0) qAt = qs.length - 1; }
+  const q = qs[Math.min(qAt, qs.length - 1)];
+  const input = h("textarea", { rows: 3, value: q.answer || "", "aria-label": q.question });
+  const parts = () => lines(input.value.replace(/;/g, "\n"));
+  const chips = q.options.map(o => h("button", { type: "button", "aria-pressed": "false", onclick: () => { const p = parts(); input.value = (p.includes(o) ? p.filter(x => x !== o) : [...p, o]).join("; "); mark(); } }, o));
+  const mark = () => chips.forEach((c, i) => c.setAttribute("aria-pressed", String(parts().includes(q.options[i]))));
+  input.addEventListener("input", mark); mark();
+  const next = async () => {
+    if (q.required && !input.value.trim()) throw new Error("This one decides which jobs you see, so it needs an answer.");
+    await api("answer", "POST", { id: q.id, answer: input.value.trim() });
+    if (qAt < qs.length - 1) { qAt++; return load(); }
+    const { added } = await api("followups", "POST");
+    if (added) { qAt++; return load(); }
+    await api("rules", "POST"); await go("rules");
+  };
+  const last = qAt >= qs.length - 1;
+  setTimeout(() => input.focus());
+  return h("div.stack", null, h("div.row.between.small.soft", null, h("span", null, `Question ${qAt + 1} of ${qs.length}`), q.required ? null : h("span", null, "Optional")),
+    h("div.bar", null, h("i", { width: `${(100 * (qAt + 1)) / qs.length}%` })),
+    h("h1.question", null, q.question), q.help ? h("p.soft", null, q.help) : null, chips.length ? h("div.chips", null, chips) : null, input,
+    h("div.row", null, act(last ? "Finish" : "Next", next, { main: true, busy: last ? "Thinking, about a minute" : "Saving" }), qAt ? h("button.plain", { onclick: () => { qAt--; load(); } }, "Previous") : null));
+}
+
+function rulesForm(r) {
+  const list = (k, label, help) => field(label, h("textarea", { rows: Math.min(12, Math.max(2, r[k].length + 1)), value: r[k].join("\n"), oninput: e => (r[k] = lines(e.target.value)) }), help);
+  const text = (k, label) => field(label, h("textarea", { rows: 2, value: r[k], oninput: e => (r[k] = e.target.value) }));
+  const tick = (k, label) => h("label.check", null, h("input", { type: "checkbox", checked: r[k], onchange: e => (r[k] = e.target.checked) }), label);
+  return h("div.stack", null,
+    h("div.card.stack", null, list("rules", "Your rules, one per line", "Every advert is checked against these."), list("titles", "Job titles to look for")),
+    h("div.card.stack", null, h("div.cols", null, list("keywords", "Words that suit you"), list("exclude", "Words in a title that rule it out")),
+      h("div.cols", null, list("places", "Places you can work"), field("Most years of experience asked for", h("input", { type: "number", min: 0, max: 40, value: r.max_years, oninput: e => (r.max_years = Number(e.target.value) || 0) }))),
+      h("div.row", null, tick("remote_ok", "Remote jobs"), tick("onsite_ok", "On-site jobs")),
+      h("div.cols", null, list("avoid_companies", "Companies never to contact"), list("dream_companies", "Companies you'd love"))),
+    h("div.card.stack", null, text("availability", "What to say about when you can start"), text("pay_say", "What to say about pay"), text("tone", "How messages should sound")));
+}
+
+async function stepRules(go) {
+  const r = await api("rules");
+  if (!r) { step = "questions"; return stepQuestions(await api("questions"), go); }
+  return h("div.stack", null, h("h1", null, "Here's what I'll look for"), h("p.soft", null, "This came from your answers. Change anything you like, now or later."), rulesForm(r),
+    h("div.row", null, act("Looks right", async () => { await api("rules", "PUT", r); await go("mail"); }, { main: true })));
+}
+
+function mailForm(done) {
+  let preset = S.settings.mail.preset || "gmail";
+  const box = h("div.stack");
+  const draw = () => {
+    const p = S.mail_presets[preset], m = S.settings.mail;
+    const address = h("input", { type: "email", value: m.address || "", autocomplete: "off" }), password = h("input", { type: "password", autocomplete: "off" });
+    const smtp = h("input", { value: m.smtp || "" }), port = h("input", { type: "number", value: m.smtp_port || 465 }), imap = h("input", { value: m.imap || "" });
+    box.replaceChildren(h("div.tabs", null, Object.entries(S.mail_presets).map(([k, v]) => h("button", { type: "button", "aria-pressed": String(k === preset), onclick: () => { preset = k; draw(); } }, v.name))),
+      h("div.card.stack", null, h("p", null, p.help), p.link ? h("a", { href: p.link }, "Create an app password") : null,
+        field("Email address", address), field("App password", password, "Kept in your computer's own password store, never in the database."),
+        p.smtp ? null : h("div.cols", null, field("SMTP server", smtp), field("SMTP port", port), field("IMAP server", imap)),
+        h("div.row", null, act("Connect", async () => {
+          const r = await api("mail", "POST", { preset, address: address.value, password: password.value, smtp: smtp.value, smtp_port: port.value, imap: imap.value });
+          toast(r.saved ? "Connected. No email was sent." : "Connected until you close the app: this computer has no password store."); await done();
+        }, { main: true, busy: "Signing in" }))));
+  };
+  draw();
+  return box;
+}
+
+const stepMail = go => h("div.stack", null, h("h1", null, "Connect your email"),
+  h("p.soft", null, "Applications and follow-ups go from your own address, and replies from employers are read to update your desk. Only mail from employers you applied to is opened."),
+  S.settings.mail.address ? h("div.notice", null, `Connected: ${S.settings.mail.address}`) : null, mailForm(() => go("start")),
+  h("div.row", null, h("button.plain", { onclick: () => go("start") }, S.settings.mail.address ? "Continue" : "Skip. I'll send everything myself")));
+
+function stepStart() {
+  const mail = S.settings.mail.address;
+  const limit = h("input", { type: "number", min: 1, max: 25, value: S.settings.daily_limit }), auto = h("input", { type: "checkbox", checked: S.settings.auto_send });
+  return h("div.stack", null, h("h1", null, "Ready to start"),
+    mail ? h("div.notice.stack.tight", null, h("h3", null, "Applications will be sent automatically"),
+      h("p", null, `Job Desk will email employers from ${mail} without asking you each time. It only writes to addresses printed in an advert, only uses your facts, and stops at your daily limit. You can pause it on the Overview page at any time.`))
+      : h("div.notice", null, "Your email isn't connected, so nothing will be sent. Job Desk will find jobs and write applications for you to send."),
+    h("div.card.stack", null, mail ? h("label.check", null, auto, "Send automatically. Turn this off to approve each one yourself.") : null, field("Most applications to email in one day", limit),
+      h("p.soft", null, "Many adverts can only be answered on the employer's website. For those, your message and CV are prepared and you press apply on their page.")),
+    h("div.row", null, act("Start finding jobs", async () => { await api("finish", "POST", { auto_send: auto.checked, daily_limit: Number(limit.value) }); step = null; page = "overview"; await load(); }, { main: true })));
+}
+
+// ---------- the desk ----------
+
+const GROUP = { new: "to-send", ready: "to-send", held: "to-send", site: "to-send", sending: "to-send", unclear: "to-send", applied: "waiting", test: "test", interview: "interview", offer: "offer", rejected: "closed", closed: "closed" };
+const STAGE = { new: "New", ready: "Ready to send", held: "Needs a look", site: "Apply on their site", sending: "Sending", unclear: "Check if it was sent", applied: "Waiting", test: "Test", interview: "Interview", offer: "Offer", rejected: "Not selected", closed: "Closed", skipped: "Skipped" };
+const tag = j => h("span.tag", null, h("i.dot.c-" + (GROUP[j.stage] || "closed")), STAGE[j.stage]);
+const yours = () => jobs.filter(j => ["held", "site", "unclear"].includes(j.stage) || (j.stage === "ready" && (!S.settings.auto_send || !S.settings.mail.address)));
+const show = (p, id = null) => { page = p; openId = id; load(); };
+
+function jobLine(j) {
+  return h("div.item", null, h("div.score", null, j.score === null ? "–" : String(j.score), h("small", null, "of 100")),
+    h("div.stack.tight", null, h("h3", null, j.role), h("div.small", null, h("b", { style: "font-weight:500" }, j.company), " · ", [j.place, j.posted && "posted " + fmt(j.posted), j.source].filter(Boolean).join(" · ")),
+      j.why ? h("div", null, j.why) : null, j.note || j.watch ? h("div.small.soft", null, j.note || j.watch) : null, h("div", null, tag(j))),
+    h("div.row", null, h("button", { onclick: () => show("job", j.id) }, "Open")));
+}
+const jobList = (items, empty) => items.length ? h("div.list", null, items.slice(0, 200).map(jobLine)) : h("div.card.empty", null, empty);
+
+function runCard() {
+  const r = S.run, s = S.settings, last = S.last_run;
+  return h("div.card.row.between" + (r.running ? ".running" : ""), { id: "run" }, h("div.stack.tight", { style: "flex:1 1 320px" },
+    h("h3", null, r.running ? "Working now" : s.paused ? "Paused" : "Last check"),
+    r.running ? h("div.row", null, h("span.spin"), r.step) : h("p", null, last ? `${fmt(last.at)}: ${last.summary}` : "No check yet."),
+    !r.running && last && last.problems.length ? h("p.small.warn", null, last.problems.join(" ")) : null,
+    h("p.small.soft", null, s.paused ? "Nothing is searched or sent until you turn it back on." : `Every day at ${s.daily_time} while the app is open. ${S.sent_today} of ${s.daily_limit} emails used today.`)),
+    h("div.row", null, r.running ? null : act("Check now", async () => { await api("run", "POST"); await load(); }, { main: true }),
+      act(s.paused ? "Turn back on" : "Pause", async () => { await api("settings", "PUT", { paused: !s.paused }); await load(); })));
+}
+
+function overview() {
+  const n = f => jobs.filter(f).length, live = jobs.filter(j => GROUP[j.stage] && (j.stage !== "new" || j.score !== null));
+  const applied = jobs.filter(j => j.applied_at), reached = p => applied.filter(j => ["applied", "test", "interview", "offer"].indexOf(j.peak) >= p).length;
+  const stat = (label, value, note, to) => h("button.stat", { onclick: to }, h("span.small.soft", null, label), h("b", null, String(value)), h("span.small", null, note));
+  const next = jobs.filter(j => ["offer", "interview", "test"].includes(j.stage)), groups = [["to-send", "To send"], ["waiting", "Waiting"], ["test", "Tests"], ["interview", "Interviews and offers"], ["closed", "Closed"]];
+  const inGroup = g => live.filter(j => GROUP[j.stage] === g || (g === "interview" && j.stage === "offer"));
+  return [h("div", null, h("div.soft", null, new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })), h("h1", null, `Hello, ${S.name.split(" ")[0]}`)), runCard(),
+    h("div.stats", null, stat("Needs you", yours().length, "to look at or apply", () => show("yours")), stat("Waiting to hear", n(j => j.stage === "applied"), "applications", () => { filter.app = "applied"; show("applications"); }),
+      stat("Tests", n(j => j.stage === "test"), "to finish", () => { filter.app = "test"; show("applications"); }), stat("Interviews", n(j => j.stage === "interview"), "to prepare for", () => { filter.app = "interview"; show("applications"); }), stat("Offers", n(j => j.stage === "offer"), "to decide on", () => { filter.app = "offer"; show("applications"); })),
+    next.length ? h("div.stack", null, h("h2", null, "Coming up"), jobList(next, "")) : null,
+    h("div.cols", null, h("div.card.stack", null, h("h2", null, "Where they stand"),
+      live.length ? h("div.dots", { role: "img", "aria-label": "One square for each job" }, groups.flatMap(([g]) => inGroup(g).slice(0, 150).map(() => h("i.c-" + g)))) : h("p.soft", null, "Your first check fills this in."),
+      h("div.key", null, groups.map(([g, l]) => h("div", null, h("i.dot.c-" + g), l, h("b", null, String(inGroup(g).length)))))),
+      h("div.card.stack", null, h("h2", null, "How far they got"), applied.length ? h("div.flow", null, [["Applied", 0], ["Test or later", 1], ["Interview", 2], ["Offer", 3]].map(([l, p]) => h("div", null, l, h("div.bar", null, h("i", { width: `${(100 * reached(p)) / applied.length}%` })), String(reached(p))))) : h("p.soft", null, "Nothing has been sent yet."))),
+    h("div.stack", null, h("h2", null, "Best open matches"), jobList(jobs.filter(j => ["new", "ready", "held", "site"].includes(j.stage) && j.score !== null).sort((a, b) => b.score - a.score).slice(0, 5), "No matches yet."))];
+}
+
+const yourPart = () => [h("h1", null, "Needs you"), h("p.soft", null, "Most of these can only be answered on the employer's website. Your message and CV are ready: open one, copy, attach, apply."), jobList(yours().sort((a, b) => b.score - a.score), "Nothing needs you right now.")];
+
+function openings() {
+  const tabs = [["fit", "Fits you", j => ["new", "ready", "held", "site"].includes(j.stage) && j.score !== null], ["unread", "Not read yet", j => j.stage === "new" && j.score === null], ["skipped", "Skipped", j => j.stage === "skipped"]];
+  const on = filter.open || "fit", q = (filter.q || "").toLowerCase(), box = h("div");
+  const draw = () => box.replaceChildren(jobList(jobs.filter(tabs.find(t => t[0] === on)[2]).filter(j => !filter.q || `${j.role} ${j.company} ${j.place}`.toLowerCase().includes(filter.q.toLowerCase())).sort((a, b) => (b.score ?? -1) - (a.score ?? -1)), "Nothing here."));
+  draw();
+  return [h("h1", null, "Openings"), h("div.tabs", null, tabs.map(([k, l, f]) => h("button", { "aria-pressed": String(k === on), onclick: () => { filter.open = k; load(); } }, `${l} ${jobs.filter(f).length}`))),
+    h("input", { type: "search", placeholder: "Search role, company or place", "aria-label": "Search", value: q, oninput: e => { filter.q = e.target.value; draw(); } }), box];
+}
+
+function applications() {
+  const all = jobs.filter(j => j.applied_at), on = filter.app || "all", tabs = ["all", "applied", "test", "interview", "offer", "rejected", "closed"];
+  return [h("h1", null, "Applications"), h("div.tabs", null, tabs.map(k => h("button", { "aria-pressed": String(k === on), onclick: () => { filter.app = k; load(); } }, `${k === "all" ? "All" : STAGE[k]} ${all.filter(j => k === "all" || j.stage === k).length}`))),
+    jobList(all.filter(j => on === "all" || j.stage === on).sort((a, b) => b.applied_at.localeCompare(a.applied_at)), "Nothing here yet.")];
+}
+
+async function jobPage() {
+  const j = await api("jobs/" + openId), did = async (a, body) => { await api(`jobs/${j.id}/${a}`, "POST", body || {}); await load(); };
+  const editable = ["ready", "held", "site"].includes(j.stage), applied = Boolean(j.applied_at);
+  const subject = h("input", { value: j.subject, disabled: !editable }), message = h("textarea", { rows: 13, value: j.message, disabled: !editable });
+  const save = () => editable ? api(`jobs/${j.id}/edit`, "POST", { subject: subject.value, message: message.value }) : null;
+  const b = j.brief;
+  const ul = (title, items) => items.length ? h("div.stack.tight", null, h("h3", null, title), h("ul", { style: "padding-left:20px" }, items.map(x => h("li", null, x)))) : null;
+  return [h("div", null, h("button.plain", { style: "padding-left:0", onclick: () => show(applied ? "applications" : "openings") }, "Back")),
+    h("div.stack.tight", null, h("h1", null, j.role), h("p", null, h("b", { style: "font-weight:500" }, j.company), " · ", [j.place, j.kind, j.posted && "posted " + fmt(j.posted), j.deadline && "closes " + fmt(j.deadline)].filter(Boolean).join(" · ")),
+      h("div.row", null, tag(j), j.url ? h("a", { href: j.url }, `See it on ${j.source}`) : h("span.small.soft", null, j.source))),
+    j.note ? h("div.notice", null, j.note) : null, j.scam && !j.note.includes(j.scam) ? h("div.notice.warn", null, "Possible scam: " + j.scam) : null,
+    h("div.card.stack.tight", null, j.score !== null ? h("h2", null, `${j.score} of 100`) : null, h("p", null, j.why || "Not read yet."), j.watch ? h("p.soft", null, j.watch) : null,
+      j.missing.length ? h("p.small", null, "Not in your facts: " + j.missing.join(", ")) : null, j.demands.length ? h("p.small", null, "Also asks for: " + j.demands.join(", ")) : null),
+    b ? h("div.card.stack", null, h("h2", null, "Interview brief"), h("p", null, b.company), ul("Check before you go", b.check), ul("Likely topics", b.topics), ul("Stories to tell", b.stories), ul("Questions to ask", b.questions)) : null,
+    j.message ? h("div.card.stack", null, h("h2", null, applied ? "What was sent" : "Your application"), field("Subject", subject), field("Message", message),
+      h("div.row", null, j.has_cv ? h("a.btn", { href: `/api/jobs/${j.id}/cv`, target: "_blank" }, "Open the CV") : null,
+        h("button", { type: "button", onclick: () => navigator.clipboard.writeText(message.value).then(() => toast("Message copied."), () => { message.select(); toast("Press Ctrl+C to copy."); }) }, "Copy message"),
+        editable ? act("Save changes", async () => { await save(); toast("Saved."); }) : null)) : null,
+    j.message && editable && j.blocked && j.stage !== "site" ? h("p.soft", null, "This can't be emailed: " + j.blocked) : null,
+    h("div.row", null,
+      j.message && editable && !j.blocked ? act(`Send to ${j.email}`, async () => { await save(); await did("send"); toast("Sent."); }, { main: true, busy: "Sending" }) : null,
+      j.stage === "site" && j.url ? h("a.btn", { href: j.url, style: "background:var(--dark);color:var(--on-dark)" }, "Apply on their site") : null,
+      ["new", "ready", "held", "site", "unclear"].includes(j.stage) ? act("I applied", () => did("applied")) : null, j.stage === "unclear" ? act("It wasn't sent", () => did("not-sent")) : null,
+      ["new", "ready", "held", "site"].includes(j.stage) ? act(j.message ? "Write it again" : "Write my application", () => did("prepare"), { main: !j.message, busy: "Writing, about a minute" }) : null,
+      ["new", "ready", "held", "site"].includes(j.stage) ? act("Not for me", () => did("skip"), { plain: true }) : null, j.stage === "skipped" ? act("Bring it back", () => did("restore")) : null,
+      applied && !b ? act("Prepare an interview brief", () => did("brief"), { busy: "Preparing, a few minutes" }) : null),
+    applied ? h("div.card", null, field("Where it stands", h("select", { onchange: e => did("stage", { stage: e.target.value }).catch(x => toast(x.message)) }, ["applied", "test", "interview", "offer", "rejected", "closed"].map(s => h("option", { value: s, selected: s === j.stage }, STAGE[s]))))) : null,
+    h("div.stack", null, h("h2", null, "The advert"), h("pre.ad", null, j.ad || "This source gives only a title. Open the link to read the advert, then paste it under Add a job."))];
+}
+
+async function updates() {
+  const all = await api("updates");
+  return [h("h1", null, "Updates"), all.length ? h("div.list", null, all.map(u => h("div.item.two", null, h("div" + (u.kind === "problem" ? ".warn" : ""), null, u.text), h("div.row", null, h("span.small.soft", null, `${fmt(u.at)}, ${u.at.slice(11, 16)}`), u.job_id && jobs.some(j => j.id === u.job_id) ? h("button.plain", { onclick: () => show("job", u.job_id) }, "Open") : null)))) : h("div.card.empty", null, "Nothing yet.")];
+}
+
+function addPage() {
+  const url = h("input", { type: "url", placeholder: "https://" }), text = h("textarea", { rows: 12 });
+  return [h("h1", null, "Add a job"), h("p.soft", null, "Found something on LinkedIn, WhatsApp or anywhere else? Paste it here. It is scored against your rules and an application can be written for it."),
+    h("div.card.stack", null, field("The advert's text", text), field("Its web address", url, "Optional if you pasted the text. Pages that need a sign-in can't be opened, so paste those."),
+      h("div.row", null, act("Add it", async () => { const r = await api("jobs", "POST", { url: url.value, text: text.value }); show("job", r.id); }, { main: true, busy: "Reading it, about a minute" })))];
+}
+
+async function profile() {
+  const f = await api("facts"), r = await api("rules"), qs = await api("questions");
+  return [h("h1", null, "My profile"), h("h2", null, "What I look for"), rulesForm(r), h("div", null, act("Save my rules", async () => { await api("rules", "PUT", r); toast("Saved. The next check uses them."); }, { main: true })),
+    h("h2", null, "My facts"), factsForm(f), h("div.row", null, act("Save my facts", async () => { await api("facts", "PUT", f); toast("Saved."); }, { main: true }), h("a.btn", { href: "/api/facts/preview", target: "_blank" }, "See it as a CV")),
+    h("details.card", null, h("summary", null, `My ${qs.length} answers`), h("div.stack", { style: "padding-top:14px" }, qs.map(q => { const t = h("textarea", { rows: 2, value: q.answer || "", onchange: () => api("answer", "POST", { id: q.id, answer: t.value }).then(() => toast("Saved."), e => toast(e.message)) }); return field(q.question, t); }),
+      act("Rebuild my rules from these answers", async () => { await api("rules", "POST"); toast("Your rules are rebuilt."); await load(); }, { busy: "Thinking, about a minute" })))];
+}
+
+function settings() {
+  const s = S.settings, set = async c => { await api("settings", "PUT", c); await load(); }, tick = (label, on, c, help) => h("label.check", null, h("input", { type: "checkbox", checked: on, onchange: e => set(c(e.target.checked)).catch(x => toast(x.message)) }), h("span", null, label, help ? h("div.small.soft", null, help) : null));
+  const erase = h("input", { placeholder: "Type ERASE" });
+  return [h("h1", null, "Settings"),
+    h("div.card.stack", null, h("h2", null, "Sending"), tick("Send applications and follow-ups automatically", s.auto_send, v => ({ auto_send: v }), "Turn this off to approve each one under Needs you."),
+      h("div.cols", null, field("Most emails in one day", h("input", { type: "number", min: 1, max: 25, value: s.daily_limit, onchange: e => set({ daily_limit: Number(e.target.value) || 10 }) })), field("Daily check at", h("input", { type: "time", value: s.daily_time, onchange: e => set({ daily_time: e.target.value }) })),
+        field("Adverts to read in one check", h("input", { type: "number", min: 5, max: 200, value: s.max_checks, onchange: e => set({ max_checks: Number(e.target.value) || 40 }) }), "More uses more of your AI plan."),
+        field("CV to attach", h("select", { onchange: e => set({ cv_mode: e.target.value }) }, h("option", { value: "tailored", selected: s.cv_mode === "tailored" }, "A CV arranged for each job"), h("option", { value: "original", selected: s.cv_mode === "original" }, "Always my own PDF"))))),
+    h("div.card.stack", null, h("h2", null, "Where to look"), S.sources.map(x => tick(x.name, s.sources.includes(x.id), v => ({ sources: v ? [...s.sources, x.id] : s.sources.filter(y => y !== x.id) }), x.about)),
+      S.can_search ? tick("Also let my AI search the web", s.ai_search, v => ({ ai_search: v }), "Finds adverts on employers' own sites. Only your job titles and places are sent, and it uses more of your plan.") : h("p.small.soft", null, "Web search by AI needs a Claude or ChatGPT subscription.")),
+    h("div.card.stack", null, h("h2", null, "Email"), s.mail.address ? h("div.row.between", null, h("p", null, "Connected: " + s.mail.address), act("Disconnect", async () => { await api("mail", "DELETE"); await load(); })) : mailForm(load)),
+    h("details.card", null, h("summary", null, "AI: " + (S.providers.find(p => p.id === s.provider.id) || {}).name), h("div", { style: "padding-top:14px" }, providerForm(load))),
+    h("div.card.stack", null, h("h2", null, "Your data"), h("p.soft", null, "Everything is in one database on this computer."), h("div.row", null, h("a.btn", { href: "/api/export" }, "Download a copy")),
+      field("Erase everything", erase), h("div", null, act("Erase", async () => { if (erase.value !== "ERASE") throw new Error("Type ERASE in capitals first."); await api("erase", "POST"); step = null; qAt = null; await load(); })))];
+}
+
+const PAGES = { overview: ["Overview", overview], yours: ["Needs you", yourPart], openings: ["Openings", openings], applications: ["Applications", applications], updates: ["Updates", updates], add: ["Add a job", addPage], profile: ["My profile", profile], settings: ["Settings", settings], job: [null, jobPage] };
+
+let shown = "";
+async function load() {
+  S = await api("state");
+  if (!S.settings.setup_done) return setup();
+  jobs = await api("jobs");
+  const view = await PAGES[page][1](), key = page + openId, y = scrollY;
+  root.replaceChildren(h("div.shell", null, h("nav", { "aria-label": "Pages" }, h("div.brand", null, h("img", { src: "/icon.svg", alt: "" }), h("span", null, "Job Desk")),
+    Object.entries(PAGES).filter(([, [l]]) => l).map(([k, [l]]) => h("button", { "aria-current": k === page ? "page" : null, onclick: () => show(k) }, l, k === "yours" && yours().length ? h("span.count", null, String(yours().length)) : null)),
+    h("div.end.small.soft", null, "Version " + S.version)), h("main", null, h("div.stack", null, view))));
+  scrollTo(0, key === shown ? y : 0); shown = key;
+}
+
+// Keep the Overview fresh while a check runs, without disturbing any page where someone may be typing.
+setInterval(async () => {
+  if (!S || !S.settings.setup_done || page !== "overview" || document.hidden) return;
+  try {
+    const was = S.run.running, now = await api("state");
+    if (now.run.running || was) { S = now; if (was && !now.run.running) await load(); else document.getElementById("run")?.replaceWith(runCard()); }
+  } catch { /* the app is closing */ }
+}, 2500);
+
+load().catch(e => root.replaceChildren(h("div.setup", null, h("h1", null, "Job Desk couldn't start"), h("p", null, e.message))));
