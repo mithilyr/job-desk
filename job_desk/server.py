@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import secrets as pysecrets
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import time
 from pathlib import Path
 from urllib.parse import unquote
 
+import httpx
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -50,6 +52,23 @@ async def guard(request: Request, call_next):
 @app.exception_handler(ValueError)
 async def plain_error(_, e):
     return JSONResponse({"detail": str(e)}, 400)
+
+
+MOVED: dict[str, dict] = {}  # what a job looked like before the person moved it, until the app closes
+MOVES = ("stage", "peak", "applied_at", "followup_on", "outcome", "deadline", "note")
+
+
+def _move(j, change):
+    """Do something that moves a job to another stage, and remember how to take it back."""
+    last = max((u["id"] for u in db.history(j["id"])), default=0)
+    change()
+    now = db.job(j["id"])
+    MOVED[j["id"]] = {"before": {k: j[k] for k in MOVES}, "after": {k: now[k] for k in MOVES}, "last": last, "logged": len(db.history(j["id"]))}
+
+
+def _can_undo(j) -> bool:
+    m = MOVED.get(j["id"])
+    return bool(m) and all(j[k] == v for k, v in m["after"].items()) and len(db.history(j["id"])) == m["logged"]
 
 
 def need_job(job_id) -> dict:
@@ -141,6 +160,7 @@ def erase():
     if db.settings()["when_closed"]:
         schedule.turn_off()
     secrets.delete("mail")
+    secrets.delete("jsearch")
     if provider:
         secrets.delete("ai:" + provider)
     db.erase()
@@ -299,6 +319,29 @@ def set_mail(body: dict = Body(...)):
     return {"saved": saved}
 
 
+@app.post("/api/google-jobs")
+def connect_google_jobs(body: dict = Body(...)):
+    key, old = str(body.get("key", "")).strip(), secrets.get("jsearch")
+    if not re.fullmatch(r"[\x21-\x7e]{8,300}", key):
+        raise HTTPException(400, "Paste the key first.")
+    saved = secrets.put("jsearch", key)
+    try:
+        found = len(sources.google_search("software jobs in Sri Lanka", "LK", posted="month"))  # one real search shows that the key works
+    except (sources.KeyProblem, httpx.HTTPError, ValueError) as e:
+        secrets.put("jsearch", old) if old else secrets.delete("jsearch")
+        raise HTTPException(400, str(e) if isinstance(e, sources.KeyProblem) else "Google job search could not be reached. Try again.") from None
+    s = db.settings()
+    db.save_settings({"sources": [*(x for x in s["sources"] if x != "google_jobs"), "google_jobs"]})
+    return {"saved": saved, "found": found}
+
+
+@app.delete("/api/google-jobs")
+def drop_google_jobs():
+    secrets.delete("jsearch")
+    db.save_settings({"sources": [x for x in db.settings()["sources"] if x != "google_jobs"]})
+    return {}
+
+
 @app.delete("/api/mail")
 def drop_mail():
     secrets.delete("mail")
@@ -335,6 +378,7 @@ def get_job(job_id: str):
     j["has_cv"] = bool(j.pop("cv_file"))
     j["brief"] = json.loads(j["brief"]) if j["brief"] else None
     j["history"] = pipeline.history(j)
+    j["can_undo"] = _can_undo(j)
     return j
 
 
@@ -389,10 +433,22 @@ def act(job_id: str, action: str, body: dict = Body(default={})):
             db.set_job(job_id, stage="skipped", note="You skipped it.")
     elif action == "restore":
         if j["stage"] == "skipped":
-            db.set_job(job_id, stage="new", note="", score=j["score"] or 50)
+            if not j["message"]:
+                back = {"stage": "new", "note": ""}
+            elif j["site_only"] or not j["email"]:
+                back = {"stage": "site", "note": "Apply on their website. Your message and CV are ready."}
+            else:  # never straight to 'ready', because that could be emailed without another look
+                back = {"stage": "held", "note": "You brought this back. Send it when you're ready."}
+            db.set_job(job_id, score=j["score"] or 50, **back)
     elif action == "applied":
         if j["stage"] in ("new", "ready", "held", "site", "unclear"):
-            pipeline.mark_applied(j)
+            _move(j, lambda: pipeline.mark_applied(j))
+    elif action == "undo":
+        if not _can_undo(j):
+            raise HTTPException(400, "This has changed again since then, so it can't be undone here.")
+        m = MOVED.pop(job_id)
+        db.set_job(job_id, **m["before"])
+        db.unlog(job_id, m["last"])
     elif action == "not-sent":
         if j["stage"] == "unclear":
             db.set_job(job_id, stage="held", note="You checked: it was not sent.")
@@ -400,8 +456,15 @@ def act(job_id: str, action: str, body: dict = Body(default={})):
         stage = body.get("stage")
         if stage not in pipeline.APPLIED or j["stage"] not in pipeline.APPLIED:
             raise HTTPException(400, "Choose a stage for a job you applied to.")
-        db.set_job(job_id, **pipeline.stage_change(j, stage))
-        db.log(stage, f"You marked {j['company']}, {j['role']} as {stage}.", job_id)
+        change = pipeline.stage_change(j, stage)
+        if stage in ("test", "interview"):  # until then the date was the advert's closing date
+            change["deadline"] = sources.day(body["date"]) if "date" in body else j["deadline"] if j["stage"] == stage else ""
+
+        def mark():
+            db.set_job(job_id, **change)
+            if j["stage"] != stage:
+                db.log(stage, f"You marked {j['company']}, {j['role']} as {stage}.", job_id)
+        _move(j, mark)
     elif action == "by-ai":
         websites.start(j)
     elif action == "brief":

@@ -3,6 +3,8 @@
 
 const root = document.getElementById("app");
 let S = null, jobs = [], page = "overview", openId = null, filter = {};
+let kept = {}; // what is typed but not saved yet, by page or job, so changing pages never loses it
+const GONE = "Job Desk isn't responding. Close it and open it again.";
 
 function h(tag, props, ...kids) {
   const [name, ...classes] = tag.split(".");
@@ -23,7 +25,7 @@ function h(tag, props, ...kids) {
 
 async function api(path, method = "GET", body, headers = {}) {
   const raw = body instanceof Blob;
-  const r = await fetch("/api/" + path, { method, headers: { "X-Job-Desk": "1", ...(body && !raw ? { "Content-Type": "application/json" } : {}), ...headers }, body: body ? (raw ? body : JSON.stringify(body)) : undefined });
+  const r = await fetch("/api/" + path, { method, headers: { "X-Job-Desk": "1", ...(body && !raw ? { "Content-Type": "application/json" } : {}), ...headers }, body: body ? (raw ? body : JSON.stringify(body)) : undefined }).catch(() => { throw new Error(GONE); });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Something went wrong. Try again.");
   return data;
@@ -35,15 +37,32 @@ function toast(text) {
   t.textContent = text; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.textContent = ""), 6000);
 }
 
-// A button that shows it is working, and shows the error if it fails.
+addEventListener("unhandledrejection", e => { e.preventDefault(); toast(e.reason?.message || "Something went wrong. Try again."); });
+
+// Where the person is now. Slow work asks this before it changes the screen, so it never pulls anyone off another page.
+const at = () => page + openId + step + qAt;
+
+// A button that shows it is working, and shows the error if it fails. work() gets a function that says whether the person is still on the same page.
 function act(label, work, { main, plain, busy = "Working" } = {}) {
   const b = h("button" + (main ? ".main" : plain ? ".plain" : ""), { type: "button", onclick: async () => {
+    const from = at();
     b.disabled = true; b.replaceChildren(h("span.spin"), busy);
-    try { await work(); } catch (e) { toast(e.message); }
+    try { await work(() => at() === from); } catch (e) { toast(e.message); }
     if (b.isConnected) { b.disabled = false; b.replaceChildren(label); }
   } }, label);
   return b;
 }
+// A button that asks once more before it does something that can't be taken back.
+function sure(label, question, work, options = {}) {
+  let asked = false, timer;
+  const b = act(label, async still => {
+    if (!asked) { asked = true; timer = setTimeout(() => { asked = false; if (b.isConnected && !b.disabled) b.replaceChildren(label); }, 6000); setTimeout(() => { b.replaceChildren(question); b.focus(); }); return; }
+    asked = false; clearTimeout(timer); await work(still);
+  }, options);
+  return b;
+}
+const enter = (input, button) => { input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (!button.disabled) button.click(); } }); return button; };
+const unsaved = undo => h("div.notice.row.between", null, h("span", null, "You have changes here that aren't saved yet."), h("button.plain", { type: "button", onclick: () => { undo(); load(); } }, "Discard them"));
 const look = () => {
   const night = S.settings.theme === "dark", label = night ? "Use light colours" : "Use dark colours";
   return h("button.look", { type: "button", title: label, "aria-label": label, onclick: async e => {
@@ -68,17 +87,20 @@ function firstStep(qs) {
   return S.settings.mail.address ? "start" : "rules";
 }
 
-async function setup() {
+async function setup(n, moved) {
   const qs = await api("questions");
+  if (n !== turn) return;
   step = step || firstStep(qs);
   const go = async s => { step = s; await load(); };
   const view = await { ai: stepAI, cv: stepCV, facts: stepFacts, questions: () => stepQuestions(qs, go), rules: stepRules, mail: stepMail, start: stepStart }[step](go);
-  const at = STEPS.indexOf(step);
+  if (n !== turn) return;
+  const nth = STEPS.indexOf(step);
   root.replaceChildren(h("div.setup", null,
     h("div.row.between", null, h("div.brand", { style: "margin:0" }, h("img", { src: "/icon.svg", alt: "" }), h("span", null, "Job Desk")),
-      h("div.row", null, at > 0 ? h("button.plain", { onclick: () => go(STEPS[at - 1]) }, "Back") : null, look())),
-    h("div.steps", { role: "img", "aria-label": `Step ${at + 1} of ${STEPS.length}` }, STEPS.map((_, i) => h("i" + (i <= at ? ".on" : "")))), view));
+      h("div.row", null, nth > 0 ? h("button.plain", { onclick: () => go(STEPS[nth - 1]) }, "Back") : null, look())),
+    h("div.steps", { role: "img", "aria-label": `Step ${nth + 1} of ${STEPS.length}` }, STEPS.map((_, i) => h("i" + (i <= nth ? ".on" : "")))), view));
   scrollTo(0, 0);
+  if (moved) toTitle();
 }
 
 function providerForm(done) {
@@ -103,7 +125,7 @@ function providerForm(done) {
         p.needs_command ? null : field(p.kind === "cli" ? "Model (optional)" : "Model", model, p.kind === "cli" ? "Leave empty to use your account's default." : "Bigger models judge adverts better."), names,
         h("div.row", null,
           p.kind === "api" ? act("List models", async () => { const r = await api("models", "POST", body()); names.replaceChildren(...r.models.map(m => h("option", { value: m }))); toast(`${r.models.length} models found. Pick one in the Model box.`); model.focus(); }) : null,
-          act("Test and use it", async () => { await api("provider", "POST", body()); toast("It works."); await done(); }, { main: true, busy: "Testing, up to a minute" }))) : null);
+          act("Test and use it", async still => { await api("provider", "POST", body()); if (still()) await done(); toast("It works."); }, { main: true, busy: "Testing, up to a minute" }))) : null);
   };
   draw();
   return box;
@@ -215,10 +237,11 @@ function mailForm(done) {
       h("div.card.stack", null, h("p", null, p.help), p.link ? h("a", { href: p.link }, "Create an app password") : null,
         field("Email address", address), field("App password", password, "Kept in your computer's own password store, never in the database."),
         p.smtp ? null : h("div.cols", null, field("SMTP server", smtp), field("SMTP port", port), field("IMAP server", imap)),
-        h("div.row", null, act("Connect", async () => {
+        h("div.row", null, enter(password, act("Connect", async still => {
           const r = await api("mail", "POST", { preset, address: address.value, password: password.value, smtp: smtp.value, smtp_port: port.value, imap: imap.value });
-          toast(r.saved ? "Connected. No email was sent." : "Connected until you close the app: this computer has no password store."); await done();
-        }, { main: true, busy: "Signing in" }))));
+          if (still()) await done();
+          toast(r.saved ? "Connected. No email was sent." : "Connected until you close the app: this computer has no password store.");
+        }, { main: true, busy: "Signing in" })))));
   };
   draw();
   return box;
@@ -251,15 +274,29 @@ const STAGE = { new: "New", ready: "Ready to send", held: "Needs a look", site: 
 const tag = j => h("span.tag", null, h("i.dot.c-" + (GROUP[j.stage] || "closed")), STAGE[j.stage]);
 const yours = () => jobs.filter(j => ["held", "site", "unclear"].includes(j.stage) || (j.stage === "ready" && (!S.settings.auto_send || !S.settings.mail.address)));
 const asked = () => S.web.questions.filter(q => !q.answer).length;
-const show = (p, id = null) => { page = p; openId = id; return load(); };
+async function show(p, id = null) {
+  const was = [page, openId], to = p + id;
+  page = p; openId = id;
+  try { await load(); } catch (e) { if (page + openId === to) [page, openId] = was; throw e; }
+}
+// The date of a test or interview. Before that stage the same field holds the advert's closing date.
+const when = j => ["test", "interview"].includes(j.stage) && j.deadline ? (j.deadline < today() ? "was on " : "on ") + fmt(j.deadline) : "";
+const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 
 function jobLine(j) {
   return h("div.item", null, h("div.score", null, j.score === null ? "–" : String(j.score), h("small", null, "of 100")),
-    h("div.stack.tight", null, h("h3", null, j.role), h("div.small", null, h("b", { style: "font-weight:500" }, j.company), " · ", [j.place, j.posted && "posted " + fmt(j.posted), j.source].filter(Boolean).join(" · ")),
+    h("div.stack.tight", null, h("h3", null, j.role), h("div.small", null, h("b", { style: "font-weight:500" }, j.company), " · ", [j.place, when(j) ? null : j.posted && "posted " + fmt(j.posted), j.source].filter(Boolean).join(" · ")),
+      when(j) ? h("div", null, h("b", { style: "font-weight:550" }, `${STAGE[j.stage]} ${when(j)}`)) : null,
       j.why ? h("div", null, j.why) : null, j.note || j.watch ? h("div.small.soft", null, j.note || j.watch) : null, h("div", null, tag(j))),
     h("div.row", null, h("button", { onclick: () => show("job", j.id) }, "Open")));
 }
-const jobList = (items, empty) => items.length ? h("div.list", null, items.slice(0, 200).map(jobLine)) : h("div.card.empty", null, empty);
+function jobList(items, empty) {
+  if (!items.length) return h("div.card.empty", null, empty);
+  const list = h("div.list"), more = h("button", { type: "button", onclick: () => { const n = list.children.length; add(); list.children[n].querySelector("button").focus(); } }), foot = h("div.row", null, more);
+  const add = () => { list.append(...items.slice(list.children.length, list.children.length + 200).map(jobLine)); const left = items.length - list.children.length; foot.hidden = !left; more.textContent = `Show more (${left} left)`; };
+  add();
+  return h("div.stack", null, list, foot);
+}
 
 function runCard() {
   const r = S.run, s = S.settings, last = S.last_run;
@@ -268,15 +305,16 @@ function runCard() {
     r.running ? h("div.row", null, h("span.spin"), r.step) : h("p", null, last ? `${fmt(last.at)}: ${last.summary}` : "No check yet."),
     !r.running && last && last.problems.length ? h("p.small.warn", null, last.problems.join(" ")) : null,
     h("p.small.soft", null, s.paused ? "Nothing is searched or sent until you turn it back on." : `Every day at ${s.daily_time}, ${s.when_closed ? "even when this window is closed" : "while this window is open"}. ${S.sent_today} of ${s.daily_limit} emails used today.${S.watching ? " Replies are read as they arrive." : ""}`)),
-    h("div.row", null, r.running ? null : act("Check now", async () => { await api("run", "POST"); await load(); }, { main: true }),
-      act(s.paused ? "Turn back on" : "Pause", async () => { await api("settings", "PUT", { paused: !s.paused }); await load(); })));
+    h("div.row", null, r.running ? null : act("Check now", async still => { await api("run", "POST"); if (still()) await load(); }, { main: true }),
+      act(s.paused ? "Turn back on" : "Pause", async still => { await api("settings", "PUT", { paused: !s.paused }); if (still()) await load(); })));
 }
 
 function overview() {
   const n = f => jobs.filter(f).length, live = jobs.filter(j => GROUP[j.stage] && (j.stage !== "new" || j.score !== null));
   const applied = jobs.filter(j => j.applied_at), reached = p => applied.filter(j => ["applied", "test", "interview", "offer"].indexOf(j.peak) >= p).length;
   const stat = (label, value, note, to) => h("button.stat", { onclick: to }, h("span.small.soft", null, label), h("b", null, String(value)), h("span.small", null, note));
-  const next = jobs.filter(j => ["offer", "interview", "test"].includes(j.stage)), groups = [["to-send", "To send"], ["waiting", "Waiting"], ["test", "Tests"], ["interview", "Interviews and offers"], ["closed", "Closed"]];
+  const soon = j => !when(j) ? "9998" : j.deadline < today() ? "9999" : j.deadline; // dated ones first, soonest at the top, and past ones last
+  const next = jobs.filter(j => ["offer", "interview", "test"].includes(j.stage)).sort((a, b) => soon(a).localeCompare(soon(b))), groups = [["to-send", "To send"], ["waiting", "Waiting"], ["test", "Tests"], ["interview", "Interviews and offers"], ["closed", "Closed"]];
   const inGroup = g => live.filter(j => GROUP[j.stage] === g || (g === "interview" && j.stage === "offer"));
   return [h("div", null, h("div.soft", null, new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })), h("h1", null, `Hello, ${S.name.split(" ")[0]}`)), S.newer ? h("div.notice.row.between", null, h("span", null, `Version ${S.newer} of Job Desk is out. You have ${S.version}.`), h("a", { href: "https://github.com/mithilyr/job-desk/releases/latest" }, "See what's new and how to update")) : null, runCard(), h("div.stack", null, h("h2", null, "Anything new?"), chatBox()),
     h("div.stats", null, stat("Needs you", yours().length + asked(), "to look at or apply", () => show("yours")), stat("Waiting to hear", n(j => j.stage === "applied"), "applications", () => { filter.app = "applied"; show("applications"); }),
@@ -298,7 +336,7 @@ function webCard() {
   return h("div.card.stack", { id: "web" }, h("div.stack.tight", null, h("h3", null, w.todo ? `Let your AI apply to ${w.todo} of these` : "Your AI stopped"), w.error ? h("p.warn", null, w.error) : null,
       w.can ? h("p.soft", null, "It opens each website in your Chrome, fills in the form from your facts, attaches your CV and submits it, without asking you about each one. It never signs in, pays or guesses: if a form asks something new, the question waits here for you.")
         : h("p.soft", null, "This needs Claude as your AI, with a subscription. You can choose it in Settings. Until then, open one, copy the message, attach the CV and apply.")),
-    w.can && w.todo ? h("div.row", null, act(`Apply to ${w.todo} job${s(w.todo)} with my AI`, async () => { await api("websites", "POST"); await load(); }, { main: true, busy: "Starting" }),
+    w.can && w.todo ? h("div.row", null, act(`Apply to ${w.todo} job${s(w.todo)} with my AI`, async still => { await api("websites", "POST"); if (still()) await load(); }, { main: true, busy: "Starting" }),
       h("a", { href: "https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn" }, "Needs the Claude extension in Chrome")) : null);
 }
 let typed = {}; // answers being typed, kept while the page redraws
@@ -315,7 +353,7 @@ function questionCard() {
     await api("form-answers", "PUT", done); typed = {};
   };
   return h("div.notice.stack", null, h("div.stack.tight", null, h("h2", null, open.length === 1 ? "One question for you" : `${open.length} questions for you`), h("p.small.soft", null, "Employers' forms asked these. Answer once: your AI uses the answers in every later form. You can change them in My profile. Never type a password, bank or identity number here.")), inputs,
-    h("div.row", null, act("Save my answers", async () => { await save(); await load(); toast("Saved."); }, { main: true })));
+    h("div.row", null, act("Save my answers", async still => { await save(); if (still()) await load(); toast("Saved."); }, { main: true })));
 }
 
 const yourPart = () => [h("h1", null, "Needs you"), questionCard(), webCard(), h("p.soft", null, "These wait for you or your AI. Your message and CV are ready. To apply yourself, open one, copy, attach, apply."), jobList(yours().sort((a, b) => b.score - a.score), "Nothing needs you right now.")];
@@ -335,34 +373,51 @@ function applications() {
     jobList(all.filter(j => on === "all" || j.stage === on).sort((a, b) => b.applied_at.localeCompare(a.applied_at)), "Nothing here yet.")];
 }
 
+const earlier = {}; // the wording before "Write it again", by job, until the app closes
 async function jobPage() {
-  const j = await api("jobs/" + openId), did = async (a, body) => { await api(`jobs/${j.id}/${a}`, "POST", body || {}); await load(); };
+  const j = await api("jobs/" + openId), from = at(), draftOf = "job" + j.id;
+  const did = async (a, body, text) => { await api(`jobs/${j.id}/${a}`, "POST", body || {}); if (at() === from) await load(); if (text) toast(text); };
   const editable = ["ready", "held", "site"].includes(j.stage), applied = Boolean(j.applied_at);
-  const subject = h("input", { value: j.subject, disabled: !editable }), message = h("textarea", { rows: 13, value: j.message, disabled: !editable });
-  const save = () => editable ? api(`jobs/${j.id}/edit`, "POST", { subject: subject.value, message: message.value }) : null;
+  if (!editable) delete kept[draftOf];
+  const typing = kept[draftOf], keep = () => { kept[draftOf] = { subject: subject.value, message: message.value }; };
+  const subject = h("input", { value: (typing || j).subject, disabled: !editable, oninput: keep }), message = h("textarea", { rows: 13, value: (typing || j).message, disabled: !editable, oninput: keep });
+  const save = async () => { if (editable && j.message) { await api(`jobs/${j.id}/edit`, "POST", { subject: subject.value, message: message.value }); delete kept[draftOf]; } };
+  const write = async () => {
+    await api(`jobs/${j.id}/prepare`, "POST", {});
+    if (j.message) earlier[j.id] = kept[draftOf] || { subject: subject.value, message: message.value };
+    delete kept[draftOf];
+    if (at() === from) await load();
+    toast(`Your application to ${j.company} is written.`);
+  };
+  const stage = h("select", { onchange: () => (dated.hidden = !["test", "interview"].includes(stage.value)) }, ["applied", "test", "interview", "offer", "rejected", "closed"].map(s => h("option", { value: s, selected: s === j.stage }, STAGE[s])));
+  const date = h("input", { type: "date", value: when(j) ? j.deadline : "" }), dated = h("div", null, field("On which day, if you know it", date));
+  dated.hidden = !["test", "interview"].includes(j.stage);
   const b = j.brief;
   const ul = (title, items) => items.length ? h("div.stack.tight", null, h("h3", null, title), h("ul", { style: "padding-left:20px" }, items.map(x => h("li", null, x)))) : null;
   return [h("div", null, h("button.plain", { style: "padding-left:0", onclick: () => show(applied ? "applications" : "openings") }, "Back")),
-    h("div.stack.tight", null, h("h1", null, j.role), h("p", null, h("b", { style: "font-weight:500" }, j.company), " · ", [j.place, j.kind, j.posted && "posted " + fmt(j.posted), j.deadline && (["test", "interview"].includes(j.stage) ? "on " : "closes ") + fmt(j.deadline)].filter(Boolean).join(" · ")),
+    h("div.stack.tight", null, h("h1", null, j.role), h("p", null, h("b", { style: "font-weight:500" }, j.company), " · ", [j.place, j.kind, j.posted && "posted " + fmt(j.posted), when(j) || (!applied && j.deadline && "closes " + fmt(j.deadline))].filter(Boolean).join(" · ")),
       h("div.row", null, tag(j), j.url ? h("a", { href: j.url }, `See it on ${j.source}`) : h("span.small.soft", null, j.source))),
+    j.can_undo ? h("div.notice.row.between", null, h("span", null, `You marked this as “${STAGE[j.stage]}”.`), act("Undo", () => did("undo", null, "Undone."))) : null,
     j.note ? h("div.notice", null, j.note) : null, j.scam && !j.note.includes(j.scam) ? h("div.notice.warn", null, "Possible scam: " + j.scam) : null,
     h("div.card.stack.tight", null, j.score !== null ? h("h2", null, `${j.score} of 100`) : null, h("p", null, j.why || (applied || j.stage !== "new" ? "No score for this one." : "Not read yet.")), j.watch ? h("p.soft", null, j.watch) : null,
       j.missing.length ? h("p.small", null, "Not in your facts: " + j.missing.join(", ")) : null, j.demands.length ? h("p.small", null, "Also asks for: " + j.demands.join(", ")) : null),
     b ? h("div.card.stack", null, h("h2", null, "Interview brief"), h("p", null, b.company), ul("Check before you go", b.check), ul("Likely topics", b.topics), ul("Stories to tell", b.stories), ul("Questions to ask", b.questions)) : null,
+    typing ? unsaved(() => delete kept[draftOf]) : null,
     j.message ? h("div.card.stack", null, h("h2", null, applied ? "What was sent" : "Your application"), field("Subject", subject), field("Message", message),
       h("div.row", null, j.has_cv ? act("Open the CV", () => api(`jobs/${j.id}/open-cv`, "POST"), { busy: "Opening" }) : null, j.has_cv ? act("Show the CV file", () => api(`jobs/${j.id}/show-cv`, "POST"), { busy: "Opening" }) : null,
         h("button", { type: "button", onclick: () => navigator.clipboard.writeText(message.value).then(() => toast("Message copied."), () => { message.select(); toast("Press Ctrl+C to copy."); }) }, "Copy message"),
-        editable ? act("Save changes", async () => { await save(); toast("Saved."); }) : null)) : null,
+        editable ? act("Save changes", async still => { await save(); if (still()) await load(); toast("Saved."); }) : null,
+        editable && earlier[j.id] ? act("Use my earlier wording", async still => { const now = { subject: subject.value, message: message.value }; await api(`jobs/${j.id}/edit`, "POST", earlier[j.id]); earlier[j.id] = now; delete kept[draftOf]; if (still()) await load(); toast("Your earlier wording is back. Press the button again to swap."); }) : null)) : null,
     j.message && editable && j.blocked && j.stage !== "site" ? h("p.soft", null, "This can't be emailed: " + j.blocked) : null,
     h("div.row", null,
-      j.message && editable && !j.blocked ? act(`Send to ${j.email}`, async () => { await save(); await did("send"); toast("Sent."); }, { main: true, busy: "Sending" }) : null,
-      j.by_ai ? act("Apply with my AI", async () => { await save(); await api(`jobs/${j.id}/by-ai`, "POST"); await show("yours"); }, { main: true, busy: "Starting" }) : null,
+      j.message && editable && !j.blocked ? act(`Send to ${j.email}`, async () => { await save(); await did("send", null, "Sent."); }, { main: true, busy: "Sending" }) : null,
+      j.by_ai ? act("Apply with my AI", async still => { await save(); await api(`jobs/${j.id}/by-ai`, "POST"); if (still()) await show("yours"); }, { main: true, busy: "Starting" }) : null,
       j.stage === "site" && j.url ? h("a.btn", { href: j.url, style: j.by_ai ? null : "background:var(--dark);color:var(--on-dark)" }, "Apply on their site") : null,
-      ["new", "ready", "held", "site"].includes(j.stage) ? act(j.message ? "Write it again" : "Write my application", () => did("prepare"), { main: !j.message, busy: "Writing, about a minute" }) : null,
-      ["new", "ready", "held", "site", "unclear"].includes(j.stage) ? act("I applied", () => did("applied")) : null, j.stage === "unclear" ? act("It wasn't sent", () => did("not-sent")) : null,
+      ["new", "ready", "held", "site"].includes(j.stage) ? (j.message ? sure("Write it again", "Replace this message?", write, { busy: "Writing, about a minute" }) : act("Write my application", write, { main: true, busy: "Writing, about a minute" })) : null,
+      ["new", "ready", "held", "site", "unclear"].includes(j.stage) ? act("I applied", async () => { if (kept[draftOf]) await save(); await did("applied"); }) : null, j.stage === "unclear" ? act("It wasn't sent", () => did("not-sent")) : null,
       ["new", "ready", "held", "site"].includes(j.stage) ? act("Not for me", () => did("skip"), { plain: true }) : null, j.stage === "skipped" ? act("Bring it back", () => did("restore")) : null,
-      applied && !b ? act("Prepare an interview brief", () => did("brief"), { busy: "Preparing, a few minutes" }) : null),
-    applied ? h("div.card", null, field("Where it stands", h("select", { onchange: e => did("stage", { stage: e.target.value }).catch(x => toast(x.message)) }, ["applied", "test", "interview", "offer", "rejected", "closed"].map(s => h("option", { value: s, selected: s === j.stage }, STAGE[s]))))) : null,
+      applied && !b ? act("Prepare an interview brief", () => did("brief", null, `Your interview brief for ${j.company} is ready.`), { busy: "Preparing, a few minutes" }) : null),
+    applied ? h("div.card", null, h("div.stack", null, h("div.cols", null, field("Where it stands", stage), dated), h("div", null, act("Save", () => did("stage", { stage: stage.value, ...(dated.hidden ? {} : { date: date.value }) }, "Saved."))))) : null,
     applied ? h("div.card.stack", null, h("h2", null, "What happened"), timeline(j.history)) : null,
     j.form.filled && j.form.filled.length ? h("details.card", null, h("summary", null, "What your AI filled in"), h("div.stack.tight", { style: "padding-top:14px" }, j.form.confirmation ? h("p", null, `The website said: ${j.form.confirmation}`) : null,
       j.form.filled.map(x => h("p.small", null, h("span.soft", null, x.field + ": "), x.value)))) : null,
@@ -371,7 +426,7 @@ async function jobPage() {
 
 async function updates() {
   const all = await api("updates");
-  return [h("h1", null, "Updates"), all.length ? h("div.list", null, all.map(u => h("div.item.two", null, h("div" + (u.kind === "problem" ? ".warn" : ""), null, u.text), h("div.row", null, h("span.small.soft", null, `${fmt(u.at)}, ${u.at.slice(11, 16)}`), u.job_id && jobs.some(j => j.id === u.job_id) ? h("button.plain", { onclick: () => show("job", u.job_id) }, "Open") : null)))) : h("div.card.empty", null, "Nothing yet.")];
+  return [h("h1", null, "Updates"), all.length ? h("div.list", null, all.map(u => h("div.item.two", null, h("div" + (u.kind === "problem" ? ".warn" : ""), null, u.text), h("div.row", null, h("span.small.soft", null, `${fmt(u.at)}, ${u.at.slice(11, 16)}`), u.job_id && jobs.some(j => j.id === u.job_id) ? h("button.plain", { onclick: () => show("job", u.job_id) }, "Open") : null)))) : h("div.card.empty", null, "Nothing yet."), all.length >= 200 ? h("p.small.soft", null, "These are the newest 200. Each job's page shows its whole story.") : null];
 }
 
 // ---------- flow ----------
@@ -445,10 +500,29 @@ async function flowPage() {
 // ---------- chat ----------
 
 let draft = ""; // kept while moving between pages, so nothing typed or spoken is lost
+let sending = ""; // the message the AI is reading now
 function chatBox() {
   const box = h("textarea", { rows: 2, value: draft, placeholder: "For example: I had the interview at Lake Foods today, they'll answer next week", "aria-label": "Tell Job Desk what happened", oninput: e => (draft = e.target.value),
     onkeydown: e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!send.disabled) send.click(); } } });
-  const send = act("Send", async () => { if (!box.value.trim()) throw new Error("Type or say something first."); await api("chat", "POST", { text: box.value }); draft = ""; await show("chat"); document.querySelector(".ask textarea")?.focus(); }, { main: true, busy: "Reading it" });
+  const send = act("Send", async () => {
+    if (!box.value.trim()) throw new Error("Type or say something first.");
+    if (sending) throw new Error("Wait for the answer to your last message first.");
+    const here = () => ["overview", "chat"].includes(page);
+    sending = box.value; draft = box.value = "";
+    try {
+      const answer = api("chat", "POST", { text: sending });
+      answer.catch(() => {});
+      if (page === "chat") { await load(); document.querySelector(".ask textarea")?.focus(); }
+      await answer; sending = "";
+    } catch (e) {
+      draft = draft ? `${sending}\n${draft}` : sending; sending = "";
+      if (here()) await load().catch(() => {});
+      throw e;
+    }
+    if (!here()) return toast("Your message is answered. See Chat.");
+    await show("chat"); document.querySelector(".ask textarea")?.focus();
+  }, { main: true, busy: "Reading it" });
+  if (sending) { send.disabled = true; send.replaceChildren(h("span.spin"), "Reading it"); }
   const speak = h("button.mic", { type: "button", title: "Speak", onclick: async () => { box.focus(); box.setSelectionRange(box.value.length, box.value.length); try { await api("voice", "POST"); } catch (e) { toast(e.message); } } }, h("img", { src: "/mic.svg", alt: "" }), "Speak");
   return h("div.card.stack.ask", null, box, h("div.row", null, send, speak));
 }
@@ -456,9 +530,9 @@ function chatBox() {
 async function chatPage() {
   const all = await api("chat"), last = all.length - 1;
   return [h("h1", null, "Chat"), h("p.soft", null, "Tell Job Desk what happened, in your own words. It updates your desk and shows you each change. You can also ask it about your applications."),
-    all.length ? h("div.talk", null, all.map((m, i) => h("div.said" + (m.who === "you" ? ".you" : ""), i === last ? { role: "status" } : null, h("p", null, m.text),
+    all.length || sending ? h("div.talk", null, all.map((m, i) => h("div.said" + (m.who === "you" ? ".you" : ""), i === last ? { role: "status" } : null, h("p", null, m.text),
       m.changes.length ? h("ul.small", null, m.changes.map(c => h("li" + (c.startsWith("Not done") ? ".warn" : ""), null, c))) : null,
-      m.can_undo ? h("div", null, act("Undo", async () => { await api(`chat/${m.id}/undo`, "POST"); await load(); }, { plain: true })) : null))) : h("div.card.stack.tight", null, h("h3", null, "You can say things like"),
+      m.can_undo ? h("div", null, act("Undo", async still => { await api(`chat/${m.id}/undo`, "POST"); if (still()) await load(); }, { plain: true })) : null)), sending ? h("div.said.you", null, h("p", null, sending)) : null) : h("div.card.stack.tight", null, h("h3", null, "You can say things like"),
         h("ul", { style: "padding-left:20px" }, ["Lake Foods called. I have an interview on 12 January.", "I applied to Example Bank for a data analyst job on their website.", "Never contact Example Stores.", "I finished a Power BI certificate, add it to my CV.", "Who hasn't answered me yet?"].map(x => h("li", null, x)))),
     chatBox()];
 }
@@ -472,12 +546,15 @@ async function asJpeg(file) {
 }
 
 function addPage() {
-  const url = h("input", { type: "url", placeholder: "https://" }), text = h("textarea", { rows: 12 });
+  const mine = kept.add ||= { url: "", text: "" };
+  const url = h("input", { type: "url", placeholder: "https://", value: mine.url, oninput: () => (mine.url = url.value) }), text = h("textarea", { rows: 12, value: mine.text, oninput: () => (mine.text = text.value) });
   const picture = h("input", { type: "file", accept: "image/*" }), check = h("div");
   const read = async f => {
     if (!f) throw new Error("Choose a picture first.");
     const r = await api("read-picture", "POST", await asJpeg(f));
-    text.value = r.text; check.replaceChildren(h("div.notice", null, "Check the words against the picture before you add it, above all the email address."));
+    text.value = mine.text = r.text;
+    if (!text.isConnected) { if (page === "add") await load(); return toast("The picture is read. Check its words under Add a job."); }
+    check.replaceChildren(h("div.notice", null, "Check the words against the picture before you add it, above all the email address."));
     text.scrollIntoView({ block: "center" });
   };
   const button = act("Read the picture", () => read(picture.files[0]), { busy: "Reading it, about a minute" });
@@ -489,54 +566,108 @@ function addPage() {
   return [h("h1", null, "Add a job"), h("p.soft", null, "Found something on LinkedIn, WhatsApp or anywhere else? Add it here. It is scored against your rules and an application can be written for it."),
     h("div.card.stack", null, h("h2", null, "Is the advert a picture?"), field("Photo, poster or screenshot", picture, "Your AI copies the words into the box below. You can also press Ctrl+V in that box to paste a picture."), h("div.row", null, button)),
     h("div.card.stack", null, check, field("The advert's text", text), field("Its web address", url, "Optional if you pasted the text. Pages that need a sign-in can't be opened, so paste those."),
-      h("div.row", null, act("Add it", async () => { const r = await api("jobs", "POST", { url: url.value, text: text.value }); show("job", r.id); }, { main: true, busy: "Reading it, about a minute" })))];
+      h("div.row", null, act("Add it", async still => {
+        const sent = { url: url.value, text: text.value }, r = await api("jobs", "POST", sent);
+        if (mine.url === sent.url && mine.text === sent.text) delete kept.add;
+        if (still()) await show("job", r.id); else toast("Your advert is added. It's under Openings.");
+      }, { main: true, busy: "Reading it, about a minute" })))];
 }
 
+// A form's own copy of what is stored, with any part the person changed but hasn't saved put back in.
+function mending(name, fresh) {
+  const old = kept[name], now = structuredClone(fresh);
+  if (old) for (const k in old.now) if (JSON.stringify(old.now[k]) !== JSON.stringify(old.was[k])) now[k] = old.now[k];
+  kept[name] = { was: fresh, now };
+  return now;
+}
+const changed = name => Boolean(kept[name]) && JSON.stringify(kept[name].now) !== JSON.stringify(kept[name].was);
+
 async function profile() {
-  const f = await api("facts"), r = await api("rules"), qs = await api("questions"), answered = S.web.questions.filter(q => q.answer);
-  return [h("h1", null, "My profile"), h("h2", null, "What I look for"), rulesForm(r), h("div", null, act("Save my rules", async () => { await api("rules", "PUT", r); toast("Saved. The next check uses them."); }, { main: true })),
-    h("h2", null, "My facts"), factsForm(f), h("div.row", null, act("Save my facts", async () => { await api("facts", "PUT", f); toast("Saved."); }, { main: true }), act("See it as a CV", async () => { await api("facts", "PUT", f); await api("facts/preview", "POST"); }, { busy: "Opening" })),
+  const f0 = await api("facts"), r0 = await api("rules"), qs = await api("questions"), answered = S.web.questions.filter(q => q.answer);
+  const f = mending("facts", f0), r = mending("rules", { ...r0, about: r0.about || "", remote_regions: r0.remote_regions || [] });
+  const saved = async (name, now) => { const sent = structuredClone(now); await api(name, "PUT", sent); kept[name] = { was: sent, now }; note.hidden = !changed("facts") && !changed("rules"); };
+  const note = h("div", null, unsaved(() => { delete kept.facts; delete kept.rules; }));
+  note.hidden = !changed("facts") && !changed("rules");
+  return [h("h1", null, "My profile"), note, h("h2", null, "What I look for"), rulesForm(r), h("div", null, act("Save my rules", async () => { await saved("rules", r); toast("Saved. The next check uses them."); }, { main: true })),
+    h("h2", null, "My facts"), factsForm(f), h("div.row", null, act("Save my facts", async () => { await saved("facts", f); toast("Saved."); }, { main: true }), act("See it as a CV", async () => { await saved("facts", f); await api("facts/preview", "POST"); }, { busy: "Opening" })),
     h("details.card", null, h("summary", null, `My ${qs.length} answers`), h("div.stack", { style: "padding-top:14px" }, qs.map(q => { const t = h("textarea", { rows: 2, value: q.answer || "", onchange: () => api("answer", "POST", { id: q.id, answer: t.value }).then(() => toast("Saved."), e => toast(e.message)) }); return field(q.question, t); }),
-      act("Rebuild my rules from these answers", async () => { await api("rules", "POST"); toast("Your rules are rebuilt."); await load(); }, { busy: "Thinking, about a minute" }))),
+      act("Rebuild my rules from these answers", async still => { await api("rules", "POST"); delete kept.rules; if (still()) await load(); toast("Your rules are rebuilt."); }, { busy: "Thinking, about a minute" }))),
     answered.length ? h("details.card", null, h("summary", null, `My answers for application forms (${answered.length})`), h("div.stack", { style: "padding-top:14px" }, answered.map(q => {
       const t = h("input", { value: q.answer, onchange: () => api("form-answers", "PUT", { [q.id]: t.value }).then(() => toast("Saved."), e => toast(e.message)) });
-      return h("div.stack.tight", null, field(q.question, t), h("div", null, act("Forget this", async () => { await api("form-answers", "PUT", { [q.id]: null }); await load(); }, { plain: true })));
+      return h("div.stack.tight", null, field(q.question, t), h("div", null, act("Forget this", async still => { await api("form-answers", "PUT", { [q.id]: null }); if (still()) await load(); }, { plain: true })));
     }))) : null];
 }
 
+function googleJobs(s) {
+  const key = h("input", { type: "password", autocomplete: "off", placeholder: "Paste your key" });
+  return h("div.card.stack", null, h("h2", null, "LinkedIn, Indeed and more, through Google"),
+    h("p.soft", null, "Google collects adverts from LinkedIn, Indeed, Glassdoor and employers' sites. Job Desk can search them once a day with a free key from a service called JSearch. It never opens LinkedIn or uses your LinkedIn account."),
+    s.sources.includes("google_jobs") ? h("div.row.between", null, h("p", null, "On. It is searched once a day."), sure("Turn off and remove the key", "Press again to remove it", async still => { await api("google-jobs", "DELETE"); if (still()) await load(); }))
+      : [h("ol.soft", null, h("li", null, h("a", { href: "https://app.openwebninja.com/api/jsearch" }, "Open JSearch"), " and make a free account."), h("li", null, "Choose the Free plan: 200 searches a month, no card."), h("li", null, "Copy your API key and paste it here.")),
+        field("JSearch key", key, "Kept in your computer's own password store. Only your job titles and your country or place are sent."),
+        h("div", null, enter(key, act("Check the key and turn on", async still => { const r = await api("google-jobs", "POST", { key: key.value }); if (still()) await load(); toast(`The key works. A test search found ${r.found} jobs.`); })))]);
+}
+
+let saving = Promise.resolve();
 function settings() {
-  const s = S.settings, set = async c => { await api("settings", "PUT", c); await load(); }, tick = (label, on, c, help) => h("label.check", null, h("input", { type: "checkbox", checked: on, onchange: e => set(c(e.target.checked)).catch(x => toast(x.message)) }), h("span", null, label, help ? h("div.small.soft", null, help) : null));
+  // Saved one after another and without redrawing the page, so nothing half typed is lost.
+  const s = S.settings, set = c => (saving = saving.catch(() => {}).then(async () => (S.settings = await api("settings", "PUT", typeof c === "function" ? c() : c))));
+  const put = (key, read = x => x) => async e => { const el = e.target; try { if (el.value && String(read(el.value)) !== String(S.settings[key])) await set({ [key]: read(el.value) }); } catch (x) { toast(x.message); } el.value = S.settings[key]; };
+  const tick = (label, on, c, help) => h("label.check", null, h("input", { type: "checkbox", checked: on, onchange: e => { const box = e.target, v = box.checked; set(() => c(v)).catch(x => { box.checked = !v; toast(x.message); }); } }), h("span", null, label, help ? h("div.small.soft", null, help) : null));
   const erase = h("input", { placeholder: "Type ERASE" });
   return [h("h1", null, "Settings"),
     h("div.card.stack", null, h("h2", null, "Sending"), tick("Send applications and follow-ups automatically", s.auto_send, v => ({ auto_send: v }), "Turn this off to approve each one under Needs you."),
-      h("div.cols", null, field("Most emails in one day", h("input", { type: "number", min: 1, max: 25, value: s.daily_limit, onchange: e => set({ daily_limit: Number(e.target.value) || 10 }) })), field("Daily check at", h("input", { type: "time", value: s.daily_time, onchange: e => set({ daily_time: e.target.value }) })),
-        field("Adverts to read in one check", h("input", { type: "number", min: 5, max: 200, value: s.max_checks, onchange: e => set({ max_checks: Number(e.target.value) || 40 }) }), "More uses more of your AI plan."),
-        field("CV to attach", h("select", { onchange: e => set({ cv_mode: e.target.value }) }, h("option", { value: "tailored", selected: s.cv_mode === "tailored" }, "A CV arranged for each job"), h("option", { value: "original", selected: s.cv_mode === "original" }, "Always my own PDF"))))),
+      h("div.cols", null, field("Most emails in one day", h("input", { type: "number", min: 1, max: 25, value: s.daily_limit, onchange: put("daily_limit", Number) })), field("Daily check at", h("input", { type: "time", value: s.daily_time, onblur: put("daily_time") })),
+        field("Adverts to read in one check", h("input", { type: "number", min: 5, max: 200, value: s.max_checks, onchange: put("max_checks", Number) }), "More uses more of your AI plan."),
+        field("CV to attach", h("select", { onchange: put("cv_mode") }, h("option", { value: "tailored", selected: s.cv_mode === "tailored" }, "A CV arranged for each job"), h("option", { value: "original", selected: s.cv_mode === "original" }, "Always my own PDF"))))),
     h("div.card.stack", null, h("h2", null, "Running"), tick("Also check when this window is closed", s.when_closed, v => ({ when_closed: v }), "Your computer starts the daily check by itself, and reads replies when they arrive. It must be on, and you must be signed in to it. If it was off at that time, the check runs later that day."),
       tick("Tell me when a new version is out", s.check_updates, v => ({ check_updates: v }), "Asks GitHub once a day. Nothing is installed by itself.")),
-    h("div.card.stack", null, h("h2", null, "Where to look"), S.sources.map(x => tick(x.name, s.sources.includes(x.id), v => ({ sources: v ? [...s.sources, x.id] : s.sources.filter(y => y !== x.id) }), x.about)),
+    h("div.card.stack", null, h("h2", null, "Where to look"), S.sources.filter(x => x.id !== "google_jobs").map(x => tick(x.name, s.sources.includes(x.id), v => ({ sources: v ? [...S.settings.sources.filter(y => y !== x.id), x.id] : S.settings.sources.filter(y => y !== x.id) }), x.about)),
       S.can_search ? tick("Also let my AI search the web", s.ai_search, v => ({ ai_search: v }), "Finds adverts on employers' own sites. Only your job titles and places are sent, and it uses more of your plan.") : h("p.small.soft", null, "Web search by AI needs a Claude or ChatGPT subscription.")),
-    h("div.card.stack", null, h("h2", null, "Email"), s.mail.address ? h("div.row.between", null, h("p", null, "Connected: " + s.mail.address), act("Disconnect", async () => { await api("mail", "DELETE"); await load(); })) : mailForm(load)),
+    googleJobs(s),
+    h("div.card.stack", null, h("h2", null, "Email"), s.mail.address ? h("div.row.between", null, h("p", null, "Connected: " + s.mail.address), sure("Disconnect", "Press again to disconnect", async still => { await api("mail", "DELETE"); if (still()) await load(); toast("Your email is disconnected."); })) : mailForm(load)),
     h("details.card", null, h("summary", null, "AI: " + (S.providers.find(p => p.id === s.provider.id) || {}).name), h("div", { style: "padding-top:14px" }, providerForm(load))),
     h("div.card.stack", null, h("h2", null, "Your data"), h("p.soft", null, "Everything is in one database on this computer."), h("div.row", null, act("Save a copy", async () => { const r = await api("export", "POST"); toast("Saved to " + r.path); })),
-      field("Erase everything", erase), h("div", null, act("Erase", async () => { if (erase.value !== "ERASE") throw new Error("Type ERASE in capitals first."); await api("erase", "POST"); step = null; qAt = null; await load(); })))];
+      field("Erase everything", erase), h("div", null, act("Erase", async () => { if (erase.value !== "ERASE") throw new Error("Type ERASE in capitals first."); await api("erase", "POST"); kept = {}; draft = ""; step = null; qAt = null; await load(); })))];
 }
 
 const PAGES = { overview: ["Overview", overview], chat: ["Chat", chatPage], yours: ["Needs you", yourPart], openings: ["Openings", openings], applications: ["Applications", applications], flow: ["Flow", flowPage], updates: ["Updates", updates], add: ["Add a job", addPage], profile: ["My profile", profile], settings: ["Settings", settings], job: [null, jobPage] };
 
-let shown = "";
-let place = "";
+// Keyboard and screen reader users start at the new page's title.
+function toTitle() { const t = root.querySelector("h1"); if (t) { t.tabIndex = -1; t.focus({ preventScroll: true }); } }
+// After the same page is drawn again, the button or box that was in use is found by its name.
+const nameOf = e => e.tagName + (e.getAttribute("aria-label") || (e.closest("label") || e).textContent.replace(/\d+/g, ""));
+const focusable = () => [...root.querySelectorAll("button,a,input,textarea,select,summary,[tabindex]")];
+
+let shown = "", place = "", turn = 0;
 async function load() {
-  const here = page + openId + step + qAt;
+  const n = ++turn, here = at(), moved = Boolean(place) && here !== place; // only the newest load may draw
   if (here !== place) { place = here; document.getElementById("toast").textContent = ""; }
-  S = await api("state"); paint();
-  if (!S.settings.setup_done) return setup();
-  jobs = await api("jobs");
-  const view = await PAGES[page][1](), key = page + openId, y = scrollY;
+  try {
+    await saving.catch(() => {}); // so a setting that is still being saved isn't drawn with its old value
+    const state = await api("state");
+    if (n !== turn) return;
+    S = state; paint();
+    if (!S.settings.setup_done) return await setup(n, moved);
+    const rows = await api("jobs");
+    if (n !== turn) return;
+    jobs = rows;
+    const view = await PAGES[page][1]();
+    if (n === turn) put(view);
+  } catch (e) { if (n === turn) throw e; }
+}
+
+function put(view) {
+  const key = page + openId, y = scrollY, was = document.activeElement, same = was && root.contains(was) && key === shown ? nameOf(was) : "";
+  const nth = same ? focusable().filter(e => nameOf(e) === same).indexOf(was) : -1;
   root.replaceChildren(h("div.shell", null, h("nav", { "aria-label": "Pages" }, h("div.brand", null, h("img", { src: "/icon.svg", alt: "" }), h("span", null, "Job Desk"), look()),
     Object.entries(PAGES).filter(([, [l]]) => l).map(([k, [l]]) => h("button", { "aria-current": k === page ? "page" : null, onclick: () => show(k) }, l, k === "yours" && yours().length + asked() ? h("span.count", null, String(yours().length + asked())) : null)),
     h("div.end.small.soft", null, "Version " + S.version)), h("main", null, h("div.stack", null, view))));
-  scrollTo(0, page === "chat" ? document.body.scrollHeight : key === shown ? y : 0); shown = key;
+  const nav = root.querySelector("nav"), on = nav.querySelector("[aria-current]"), a = nav.getBoundingClientRect(), b = on?.getBoundingClientRect();
+  if (b) { nav.scrollLeft += b.left - a.left - (a.width - b.width) / 2; if (b.bottom > a.bottom) nav.scrollTop += b.bottom - a.bottom + 12; } // the current page is always in sight
+  scrollTo(0, page === "chat" ? document.body.scrollHeight : key === shown ? y : 0);
+  if (shown && key !== shown) toTitle(); else if (same) (focusable().filter(e => nameOf(e) === same)[nth] || root.querySelector("h1"))?.focus({ preventScroll: true });
+  shown = key;
 }
 
 // Keep the Overview fresh while a check runs, without disturbing any page where someone may be typing.
@@ -551,8 +682,8 @@ setInterval(async () => {
       return;
     }
     const was = S.run.running, had = S.latest, now = await api("state");
-    if (!was && !now.run.running && now.latest !== had && !draft) await load(); // an email arrived
-    else if (now.run.running || was) { S = now; if (was && !now.run.running && !draft) await load(); else document.getElementById("run")?.replaceWith(runCard()); }
+    if (!was && !now.run.running && now.latest !== had && !draft && !sending) await load(); // an email arrived
+    else if (now.run.running || was) { S = now; if (was && !now.run.running && !draft && !sending) await load(); else document.getElementById("run")?.replaceWith(runCard()); }
   } catch { /* the app is closing */ }
 }, 2500);
 

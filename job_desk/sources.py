@@ -16,7 +16,7 @@ from urllib.parse import quote, urljoin, urlparse
 
 import httpx
 
-from . import __version__, db, llm
+from . import __version__, db, llm, secrets
 from .llm import arr, obj
 
 AGENT = f"job-desk/{__version__} (+https://github.com/mithilyr/job-desk)"
@@ -213,6 +213,56 @@ def _pay(salary) -> str:
     return f"Pay: {salary}\n" if salary else ""
 
 
+# ---------- Google's job search, through JSearch, with the person's own key ----------
+
+GOOGLE = "https://api.openwebninja.com/jsearch/search-v2"
+GOOGLE_MONTH = 195  # searches. The free plan stops at 200
+BOARDS = r"(^|\.)(linkedin|indeed|glassdoor|facebook)\."  # they don't allow automatic applications, so another link is better
+
+
+class KeyProblem(Exception):
+    """The person has to do something about their key. The text says what."""
+
+
+def google_search(query, country="", remote=False, posted="week") -> list[dict]:
+    """One search, up to 10 adverts. Counted, so a free plan is never used up by pressing the button often."""
+    month, used = db.today()[:7], db.get("google_used") or {}
+    n = used.get("n", 0) if used.get("month") == month else 0
+    if n >= GOOGLE_MONTH:
+        raise KeyProblem("This month's free Google job searches are used up. They start again next month.")
+    key = secrets.get("jsearch")
+    if not key:
+        raise KeyProblem("The key for Google job search isn't saved on this computer. Add it again in Settings.")
+    ask = {"query": query, "num_pages": 1, "date_posted": posted} | ({"country": country.lower()} if country else {}) | ({"work_from_home": "true"} if remote else {})
+    db.put("google_used", {"month": month, "n": n + 1})
+    r = httpx.get(GOOGLE, params=ask, headers={"x-api-key": key, "User-Agent": AGENT}, timeout=60)
+    if r.status_code in (401, 403):
+        raise KeyProblem("Google job search refused the key. Check that you copied all of it and chose the free JSearch plan.")
+    if r.status_code == 429:
+        raise KeyProblem("Google job search says your plan's searches are used up for now.")
+    r.raise_for_status()
+    return (r.json().get("data") or {}).get("jobs") or []
+
+
+def google_jobs(rules):
+    """Adverts that Google collected from LinkedIn, Indeed, employers' sites and others. None of those sites is opened."""
+    country = rules.get("country", "").upper()
+    country = country if re.fullmatch("[A-Z]{2}", country) else ""
+    where = "Sri Lanka" if country == "LK" else next(iter(rules["places"]), "")
+    posted = "week" if (db.get("fetched") or {}).get("google_jobs") else "month"
+    for term in search_terms(rules):
+        for remote in [False] * bool(where) + [True] * bool(rules["remote_ok"]):
+            for j in google_search(f"{'remote ' * remote}{term} jobs{' in ' * bool(where)}{where}", country, remote, posted):
+                links = [(o.get("apply_link") or "", o.get("publisher") or "", o.get("is_direct")) for o in j.get("apply_options") or []]
+                links = [x for x in links if x[0]] or [(j.get("job_apply_link") or "", j.get("job_publisher") or "", False)]
+                url, board, _ = min(links, key=lambda x: (bool(re.search(BOARDS, (urlparse(x[0]).hostname or "").lower())), not x[2]))
+                url = re.sub(r"[?&]utm_[a-z]+=[^&#]*", "", url)
+                url = url if "?" in url else url.replace("&", "?", 1)
+                place = j.get("job_location") or ("anywhere" if remote else where)
+                yield opening(j.get("job_title") or "", j.get("employer_name") or "", url, board or "Google job search", ("Remote, " if remote or j.get("job_is_remote") else "") + place,
+                              j.get("job_employment_type") or "", j.get("job_posted_at_datetime_utc"), _pay(j.get("job_salary_string")) + (j.get("job_description") or ""))
+
+
 SOURCES = {
     "itpro_lk": ("ITPro.lk", "Sri Lanka, IT jobs", itpro_lk),
     "lk_employers": ("Sri Lankan employers", "IFS, Dijital Team, Navitas and other companies' own careers pages, IT and other work", lk_employers),
@@ -223,6 +273,7 @@ SOURCES = {
     "jobicy": ("Jobicy", "Worldwide remote, apply on their site", jobicy),
     "weworkremotely": ("We Work Remotely", "Worldwide remote, apply on their site", weworkremotely),
     "arbeitnow": ("Arbeitnow", "Remote jobs from Europe", arbeitnow),
+    "google_jobs": ("Google job search", "Adverts from LinkedIn, Indeed and other sites", google_jobs),
 }
 
 

@@ -172,6 +172,12 @@ def log(kind, text, job_id=None):
         con.execute("INSERT INTO updates(at,kind,job_id,text) VALUES(?,?,?,?)", (now(), kind, job_id, text))
 
 
+def unlog(job_id, after: int):
+    """Take back what was logged about a job after a given entry."""
+    with connect() as con:
+        con.execute("DELETE FROM updates WHERE job_id=? AND id>?", (job_id, after))
+
+
 def updates(limit=200) -> list[dict]:
     with connect() as con:
         return [dict(r) for r in con.execute("SELECT * FROM updates ORDER BY at DESC, id DESC LIMIT ?", (limit,))]

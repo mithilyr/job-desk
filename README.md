@@ -415,6 +415,7 @@ Yes. Remote jobs and AI web search work for any country. You can also [add a sou
 | [sri-lanka-software-jobs](https://github.com/Senadeera-NK/sri-lanka-software-jobs) | Links to software jobs in Sri Lanka |
 | [Remotive](https://remotive.com), [Remote OK](https://remoteok.com), [Himalayas](https://himalayas.app), [Arbeitnow](https://www.arbeitnow.com) | Remote jobs |
 | [Jobicy](https://jobicy.com), [We Work Remotely](https://weworkremotely.com) | Remote jobs. You apply on their websites |
+| [Google job search](https://openwebninja.com/api/jsearch), through JSearch | Adverts that Google collected from LinkedIn, Indeed, Glassdoor and other sites, in Sri Lanka and remote. Off until you add your own free key in **Settings** |
 | AI web search | Companies' own websites. Needs a Claude or ChatGPT subscription |
 
 **Who made it?**

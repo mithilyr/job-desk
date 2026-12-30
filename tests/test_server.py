@@ -90,3 +90,41 @@ def test_email_errors_say_what_is_missing(web):
 def test_rules_from_the_first_version_still_save(web):
     old = {k: v for k, v in fake_ai.RULES.items() if k not in ("country", "remote_regions")}
     assert web.put("/api/rules", json=old).json()["country"] == ""
+
+
+def test_bringing_back_keeps_the_written_application(desk, web):
+    for more, stage in (({"email": "jobs@lakefoods.example"}, "held"), ({"email": ""}, "site"), ({"email": "jobs@lakefoods.example", "site_only": 1}, "site")):
+        job = desk.add(company=f"Company {len(db.jobs())}")
+        db.set_job(job, stage="ready", message="My own words", score=80, **more)
+        web.post(f"/api/jobs/{job}/skip")
+        j = web.post(f"/api/jobs/{job}/restore").json()
+        assert (j["stage"], j["message"]) == (stage, "My own words")
+    new = desk.add(company="Not written yet")
+    web.post(f"/api/jobs/{new}/skip")
+    assert web.post(f"/api/jobs/{new}/restore").json()["stage"] == "new"
+
+
+def test_moving_a_job_sets_its_date_and_can_be_undone(desk, web):
+    job = desk.add()
+    db.set_job(job, stage="site", message="Hello", deadline="2099-02-01", note="Apply on their website.")
+    before = db.job(job)
+    assert web.post(f"/api/jobs/{job}/applied").json()["can_undo"]
+    j = web.post(f"/api/jobs/{job}/undo").json()
+    assert not j["can_undo"] and db.job(job) == before and db.history(job) == []
+    web.post(f"/api/jobs/{job}/applied")
+    j = web.post(f"/api/jobs/{job}/stage", json={"stage": "interview"}).json()
+    assert j["deadline"] == ""  # the advert's closing date isn't an interview date
+    j = web.post(f"/api/jobs/{job}/stage", json={"stage": "interview", "date": "2099-01-12"}).json()
+    assert j["deadline"] == "2099-01-12" and len(db.history(job)) == 2
+    j = web.post(f"/api/jobs/{job}/undo").json()
+    assert (j["stage"], j["deadline"], len(db.history(job))) == ("interview", "", 2)
+    assert web.post(f"/api/jobs/{job}/undo").status_code == 400
+
+
+def test_undo_leaves_a_job_alone_after_something_new(desk, web):
+    job = desk.add()
+    db.set_job(job, stage="applied", peak="applied", applied_at=db.now())
+    web.post(f"/api/jobs/{job}/stage", json={"stage": "test", "date": "2099-01-12"})
+    db.log("reply", "They wrote again", job)
+    assert not web.get(f"/api/jobs/{job}").json()["can_undo"] and web.post(f"/api/jobs/{job}/undo").status_code == 400
+    assert db.job(job)["stage"] == "test"

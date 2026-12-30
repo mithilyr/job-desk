@@ -39,13 +39,15 @@ def find() -> int:
         if key not in sources.SOURCES:
             continue
         last = fetched.get(key, "")
-        if last and datetime.now() - datetime.fromisoformat(last) < timedelta(hours=6):
-            continue  # the boards ask not to be checked more than about four times a day
+        if last and datetime.now() - datetime.fromisoformat(last) < timedelta(hours=20 if key == "google_jobs" else 6):
+            continue  # the boards ask not to be checked more than about four times a day, and a free Google plan has 200 searches a month
         name, _, load = sources.SOURCES[key]
         progress(f"Looking at {name}")
         try:
             new += sum(keep(j, rules) for j in load(rules))
             fetched[key] = db.now()
+        except sources.KeyProblem as e:
+            db.log("problem", str(e))
         except Exception as e:  # one broken board must not stop the others
             db.log("problem", f"{name} could not be read today ({type(e).__name__}).")
     db.put("fetched", fetched)
