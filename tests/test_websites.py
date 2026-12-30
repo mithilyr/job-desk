@@ -98,7 +98,7 @@ def test_other_endings(site):
 def test_what_it_leaves_alone(site):
     i = site.job()
     assert not websites.cannot(db.job(i))
-    for change in ({"url": "https://www.linkedin.com/jobs/1"}, {"url": ""}, {"scam": "fee"}, {"deadline": "2020-01-01"}, {"message": ""}, {"company": "Example Stores"}, {"stage": "held"}):
+    for change in ({"url": "https://www.linkedin.com/jobs/1"}, {"url": ""}, {"scam": "fee"}, {"deadline": "2020-01-01"}, {"message": "", "ad": "Short"}, {"company": "Example Stores"}, {"stage": "held"}):
         assert websites.cannot({**db.job(i), **change}), change
     same = {**db.job(i), "id": "other", "company": "Hill Tea (Pvt) Ltd"}
     db.set_job(i, applied_at=db.now(), stage="applied")
@@ -106,6 +106,27 @@ def test_what_it_leaves_alone(site):
     db.save_settings({"provider": {"id": "codex"}})
     with pytest.raises(ValueError, match="Claude"):
         websites.start()
+
+
+def test_writes_what_is_missing_first(site, monkeypatch):
+    a, b = site.job("A Foods"), site.job("B Foods")
+    for i in (a, b):
+        db.set_job(i, message="", cv_file="")
+    wrote = []
+    def prepare(j):
+        wrote.append(j["id"])
+        if j["id"] == b:
+            db.set_job(b, stage="held")
+            return "held"
+        cv = Path(str(db.data_dir())) / "A_CV.pdf"
+        cv.write_bytes(b"%PDF")
+        db.set_job(a, message="Freshly written.", cv_file=str(cv))
+        return "site"
+    monkeypatch.setattr(pipeline, "prepare", prepare)
+    assert len(websites.todo()) == 2
+    site.says()
+    run([a, b])
+    assert wrote == [a, b] and "Freshly written." in site.prompt() and db.job(a)["stage"] == "applied" and db.job(b)["stage"] == "held"
 
 
 def test_a_check_leaves_a_running_form_alone(site, monkeypatch):

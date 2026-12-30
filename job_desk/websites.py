@@ -60,6 +60,10 @@ def _applied() -> list[dict]:
     return db.jobs("applied_at!='' OR stage IN ('sending','unclear')")
 
 
+def written(j) -> bool:
+    return bool(j["message"]) and Path(j["cv_file"] or "-").is_file()
+
+
 def cannot(j, applied=None) -> str:
     """Why the AI must not apply for this one, or an empty string."""
     if j["stage"] != "site":
@@ -68,8 +72,8 @@ def cannot(j, applied=None) -> str:
         return "There is no web address for it."
     if _on(_host(j["url"]), BY_HAND):
         return "That site doesn't allow automatic applications. Apply there yourself."
-    if not j["message"] or not Path(j["cv_file"] or "-").is_file():
-        return "It isn't written yet."
+    if not written(j) and len(j["ad"]) < 200:  # nothing to write about
+        return "The advert's text is missing, so apply for this one yourself."
     if j["scam"]:
         return "It has signs of a scam: " + j["scam"]
     if j["deadline"] and j["deadline"] < db.today():
@@ -350,10 +354,16 @@ def _all(ids):
             state.update(done=n, step=f"{j['company']}: opening the website" if j else "")
             if not j or cannot(j):  # something changed since the button was pressed
                 continue
+            if not written(j):
+                state["step"] = f"{j['company']}: writing the application"
+                if pipeline.prepare(j) != "site" or _stop.is_set():  # it can go by email, or the wording needs the person
+                    continue
+                j = db.job(i)
+                state["step"] = f"{j['company']}: opening the website"
             result = apply(j)
             count[result] = count.get(result, 0) + 1
         state["done"] = len(ids)
-    except Halt as e:
+    except (Halt, llm.AIError) as e:
         state["error"] = str(e)
     except Exception as e:
         state["error"] = f"It stopped early ({type(e).__name__}: {e})."

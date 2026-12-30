@@ -331,7 +331,7 @@ def get_jobs():
 def get_job(job_id: str):
     j = need_job(job_id)
     j["blocked"] = pipeline.why_not(j, by_hand=True) if j["message"] else ""
-    j["by_ai"] = j["stage"] == "site" and websites.ready() and not websites.cannot(j)
+    j["by_ai"] = j["stage"] == "site" and websites.ready() and websites.written(j) and not websites.cannot(j)
     j["has_cv"] = bool(j.pop("cv_file"))
     j["brief"] = json.loads(j["brief"]) if j["brief"] else None
     j["history"] = pipeline.history(j)
