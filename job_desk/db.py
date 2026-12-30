@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
-JSON_FIELDS = ("missing", "demands", "cv", "trail", "form")
+JSON_FIELDS = ("missing", "demands", "cv", "trail", "form", "asks")
 
 
 SHARED = Path.home() / ".job-desk"  # Windows only, after `job-desk connect`: the Claude app can't see the real AppData
@@ -52,7 +52,7 @@ def init():
     with connect() as con:
         con.executescript((Path(__file__).parent / "schema.sql").read_text("utf-8"))
         have = {r["name"] for r in con.execute("PRAGMA table_info(jobs)")}
-        for name, empty in (("outcome", "''"), ("trail", "'[]'"), ("form", "'{}'")):  # added in 0.6.0 and 0.7.0
+        for name, empty in (("outcome", "''"), ("trail", "'[]'"), ("form", "'{}'"), ("asks", "'[]'")):  # added in 0.6.0, 0.7.0 and 0.9.0
             if name not in have:
                 con.execute(f"ALTER TABLE jobs ADD COLUMN {name} TEXT NOT NULL DEFAULT {empty}")
     saved = get("settings")

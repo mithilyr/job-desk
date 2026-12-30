@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS answers (
 -- stage: new, skipped, ready, held, site, sending, unclear, applied, test, interview, offer, rejected, closed
 -- outcome: how it ended when the stage doesn't say: mine (they withdrew), silent, missed, hired
 -- trail: steps from before Job Desk, as [{"k": kind, "d": date, "t": title, "n": note}]
+-- asks: skills the advert asks for, in its own words, for the CV check
 -- form: what the AI filled in on the employer's website, and how that went
 CREATE TABLE IF NOT EXISTS jobs (
   id          TEXT PRIMARY KEY,
@@ -57,7 +58,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   brief       TEXT NOT NULL DEFAULT '',
   outcome     TEXT NOT NULL DEFAULT '',
   trail       TEXT NOT NULL DEFAULT '[]',
-  form        TEXT NOT NULL DEFAULT '{}'
+  form        TEXT NOT NULL DEFAULT '{}',
+  asks        TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS jobs_stage ON jobs(stage);
 

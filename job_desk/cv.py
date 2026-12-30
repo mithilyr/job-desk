@@ -164,14 +164,16 @@ def build(facts: dict, spec: dict, path: Path) -> int:
 
 
 def _ids(chosen, letter, count) -> list[int]:
-    """Chosen ids first, in order. For work history nothing may be hidden, so the rest follows."""
+    """Chosen ids first, in order. No job or skill may be hidden, so the rest of those follow."""
     picked = []
     for c in chosen or []:
         m = re.fullmatch(letter + r"(\d+)", str(c))
         if m and int(m[1]) < count and int(m[1]) not in picked:
             picked.append(int(m[1]))
-    if letter == "w" or not picked:
-        picked = sorted(set(range(count))) if letter == "w" else list(range(count))
+    if letter == "w":
+        return list(range(count))
+    if letter == "s" or not picked:
+        picked += [n for n in range(count) if n not in picked]
     return picked
 
 

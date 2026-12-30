@@ -16,7 +16,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, chat, cv, db, interview, llm, mailer, pipeline, schedule, secrets, sources, updates, watch, websites
+from . import __version__, chat, cv, cvcheck, db, interview, llm, mailer, pipeline, schedule, secrets, sources, updates, watch, websites
 
 WEB = Path(__file__).parent / "web"
 TOKEN = pysecrets.token_urlsafe(32)
@@ -212,6 +212,7 @@ async def upload_cv(request: Request):
             (db.data_dir() / "original_cv.pdf").write_bytes(data)
         else:
             (db.data_dir() / "original_cv.pdf").unlink(missing_ok=True)
+        db.put("own_cv_text", text)
         db.put("facts", facts)
         return facts
     return await run_in_threadpool(work)
@@ -240,6 +241,11 @@ def preview_cv():
     cv.build(facts, {}, path)
     show_file(path)
     return {}
+
+
+@app.get("/api/cv-check")
+def check_cvs():
+    return cvcheck.everyday()
 
 
 @app.get("/api/questions")
@@ -364,7 +370,7 @@ def finish(body: dict = Body(...)):
 def get_jobs():
     rows = db.jobs(order="added DESC, score DESC")
     for j in rows:
-        for big in ("ad", "message", "cv", "cv_file", "trail", "form"):
+        for big in ("ad", "message", "cv", "cv_file", "trail", "form", "asks"):
             j.pop(big)
         j["brief"] = bool(j["brief"])
     return rows
@@ -375,6 +381,7 @@ def get_job(job_id: str):
     j = need_job(job_id)
     j["blocked"] = pipeline.why_not(j, by_hand=True) if j["message"] else ""
     j["by_ai"] = j["stage"] == "site" and websites.ready() and websites.written(j) and not websites.cannot(j)
+    j["cv_check"] = cvcheck.for_job(j)
     j["has_cv"] = bool(j.pop("cv_file"))
     j["brief"] = json.loads(j["brief"]) if j["brief"] else None
     j["history"] = pipeline.history(j)
@@ -421,6 +428,11 @@ def act(job_id: str, action: str, body: dict = Body(default={})):
         if j["stage"] in pipeline.APPLIED or j["stage"] in ("sending", "unclear"):
             raise HTTPException(400, "This one has already been sent.")
         pipeline.prepare(j)
+    elif action == "check-cv":
+        if not j["message"] or j["stage"] not in ("ready", "held", "site"):
+            raise HTTPException(400, "Write the application first.")
+        if not pipeline.check_cv(j):
+            raise HTTPException(400, "This advert doesn't name any skills to look for.")
     elif action == "edit":
         if j["stage"] not in ("ready", "held", "site"):
             raise HTTPException(400, "This one can't be changed any more.")

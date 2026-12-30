@@ -23,6 +23,8 @@ MESSAGE = ("Dear team,\n\nI'm applying for the Data Analyst role. As an intern a
            "and wrote a Python script that cut report preparation from 6 hours to 1 hour. For a university project my team of three cleaned 40,000 rows of timetable data with pandas. "
            "Your advert asks for clear reporting for shop managers, which is close to what I did last year.\n\nI can start in one month. My CV is attached.\n\nThank you for reading.")
 
+ASKS = ["SQL", "PowerBI", "Tableau", "Invented Skill"]
+
 
 def reply(p: str) -> dict:
     if "Set \"word\"" in p:
@@ -50,7 +52,9 @@ def reply(p: str) -> dict:
         return {"jobs": out}
     if "Write a job application email" in p:
         return {"subject": "Application: Data Analyst, Amaya Perera", "message": MESSAGE, "headline": "Junior data analyst", "summary": "Data analyst with one year of experience in retail reporting.",
-                "work": ["w0"], "projects": ["p0"], "skills": ["s0"], "projects_first": False}
+                "work": ["w0"], "projects": ["p0"], "skills": ["s0"], "projects_first": False, "asks": ASKS}
+    if "List what this job advert asks for" in p:
+        return {"asks": ASKS}
     if "Check this job application against the facts" in p:
         return {"unsupported": []}
     if "This person sent this email to an employer" in p:

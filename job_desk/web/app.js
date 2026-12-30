@@ -374,6 +374,17 @@ function applications() {
 }
 
 const earlier = {}; // the wording before "Write it again", by job, until the app closes
+const readable = c => c.problems.length ? c.problems.map(p => h("p.small.warn", null, p)) : h("p.small.soft", null, "A program can read your contact details, headings and dates.");
+function cvSide(title, c, asks, goes) {
+  const list = (label, items, kind) => items.length ? h("p.small" + (kind || ""), null, label + items.join(", ")) : null;
+  return h("div.stack.tight", null, h("h3", null, title), goes ? h("p.small.soft", null, "This one goes with your application.") : null,
+    asks ? [h("p", null, `Says ${c.found.length} of the ${asks} skills`), list("On it: ", c.found), list("You have it, but this CV doesn't say so: ", c.unsaid, ".warn"), list("Not on it: ", c.absent)] : null, readable(c));
+}
+function cvCheck(c) {
+  return h("div.card.stack", null, h("h2", null, "CV check"), h("p.soft", null, "An employer's system may search your CV for the skills in the advert. Only add one if you really have it."),
+    h("div.cols", null, c.made ? cvSide("Made for this job", c.made, c.asks, c.sends === "made") : null, c.own ? cvSide("Your own CV", c.own, c.asks, c.sends === "own") : null));
+}
+
 async function jobPage() {
   const j = await api("jobs/" + openId), from = at(), draftOf = "job" + j.id;
   const did = async (a, body, text) => { await api(`jobs/${j.id}/${a}`, "POST", body || {}); if (at() === from) await load(); if (text) toast(text); };
@@ -408,6 +419,8 @@ async function jobPage() {
         h("button", { type: "button", onclick: () => navigator.clipboard.writeText(message.value).then(() => toast("Message copied."), () => { message.select(); toast("Press Ctrl+C to copy."); }) }, "Copy message"),
         editable ? act("Save changes", async still => { await save(); if (still()) await load(); toast("Saved."); }) : null,
         editable && earlier[j.id] ? act("Use my earlier wording", async still => { const now = { subject: subject.value, message: message.value }; await api(`jobs/${j.id}/edit`, "POST", earlier[j.id]); earlier[j.id] = now; delete kept[draftOf]; if (still()) await load(); toast("Your earlier wording is back. Press the button again to swap."); }) : null)) : null,
+    j.cv_check ? cvCheck(j.cv_check) : j.message && editable && j.has_cv && j.ad.length >= 200 ? h("div.card.row.between", null, h("span", { style: "flex:1 1 300px" }, "See which of the skills in this advert are on your CV."),
+      act("Check my CV", async () => { await save(); await did("check-cv", null, `Your CV for ${j.company} is checked.`); }, { busy: "Checking, under a minute" })) : null,
     j.message && editable && j.blocked && j.stage !== "site" ? h("p.soft", null, "This can't be emailed: " + j.blocked) : null,
     h("div.row", null,
       j.message && editable && !j.blocked ? act(`Send to ${j.email}`, async () => { await save(); await did("send", null, "Sent."); }, { main: true, busy: "Sending" }) : null,
@@ -583,13 +596,15 @@ function mending(name, fresh) {
 const changed = name => Boolean(kept[name]) && JSON.stringify(kept[name].now) !== JSON.stringify(kept[name].was);
 
 async function profile() {
-  const f0 = await api("facts"), r0 = await api("rules"), qs = await api("questions"), answered = S.web.questions.filter(q => q.answer);
+  const check = await api("cv-check"), f0 = await api("facts"), r0 = await api("rules"), qs = await api("questions"), answered = S.web.questions.filter(q => q.answer);
   const f = mending("facts", f0), r = mending("rules", { ...r0, about: r0.about || "", remote_regions: r0.remote_regions || [] });
   const saved = async (name, now) => { const sent = structuredClone(now); await api(name, "PUT", sent); kept[name] = { was: sent, now }; note.hidden = !changed("facts") && !changed("rules"); };
   const note = h("div", null, unsaved(() => { delete kept.facts; delete kept.rules; }));
   note.hidden = !changed("facts") && !changed("rules");
   return [h("h1", null, "My profile"), note, h("h2", null, "What I look for"), rulesForm(r), h("div", null, act("Save my rules", async () => { await saved("rules", r); toast("Saved. The next check uses them."); }, { main: true })),
     h("h2", null, "My facts"), factsForm(f), h("div.row", null, act("Save my facts", async () => { await saved("facts", f); toast("Saved."); }, { main: true }), act("See it as a CV", async () => { await saved("facts", f); await api("facts/preview", "POST"); }, { busy: "Opening" })),
+    h("div.card.stack", null, h("h2", null, "Can an employer's system read your CV?"), h("p.soft", null, "Many employers use a program that reads CVs first. To compare skills, open a job with a written application."),
+      h("div.cols", null, check.own ? cvSide("Your own CV", check.own) : null, cvSide("The one Job Desk makes", check.made))),
     h("details.card", null, h("summary", null, `My ${qs.length} answers`), h("div.stack", { style: "padding-top:14px" }, qs.map(q => { const t = h("textarea", { rows: 2, value: q.answer || "", onchange: () => api("answer", "POST", { id: q.id, answer: t.value }).then(() => toast("Saved."), e => toast(e.message)) }); return field(q.question, t); }),
       act("Rebuild my rules from these answers", async still => { await api("rules", "POST"); delete kept.rules; if (still()) await load(); toast("Your rules are rebuilt."); }, { busy: "Thinking, about a minute" }))),
     answered.length ? h("details.card", null, h("summary", null, `My answers for application forms (${answered.length})`), h("div.stack", { style: "padding-top:14px" }, answered.map(q => {

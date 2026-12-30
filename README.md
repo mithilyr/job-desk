@@ -262,6 +262,12 @@ For each job, Job Desk puts your most useful work first. It never adds anything 
 
 <img src="docs/images/made-cv.png" width="560" alt="A simple one-page CV with summary, work, projects, skills and education">
 
+### Check your CV
+
+Many employers use a program that reads CVs before a person does. Open a job to see which of the skills in its advert are on your CV, for your own CV and the one Job Desk made. **My profile** shows if a program can read both.
+
+There is no score, because every employer's system works differently.
+
 ### Add a job you found
 
 Did you see a job on WhatsApp, LinkedIn or Facebook? Open **Add a job**.
@@ -432,6 +438,7 @@ Python with FastAPI and SQLite, and a plain JavaScript page in a desktop window.
 | --- | --- |
 | `llm.py` | Runs the chosen AI and checks its JSON |
 | `cv.py`, `interview.py` | CV facts, the PDF, the questions and the rules |
+| `cvcheck.py` | What a program can read on a CV, and which skills it says |
 | `sources.py` | Job boards, web pages and pictures |
 | `pipeline.py` | The daily check. `why_not` holds the sending checks |
 | `mailer.py` | Sends email and reads replies |

@@ -11,7 +11,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import cv, db, llm, mailer, sources
+from . import cv, cvcheck, db, llm, mailer, sources
 from .llm import arr, obj
 
 APPLIED = ("applied", "test", "interview", "offer", "rejected", "closed")
@@ -190,7 +190,9 @@ def judge(j, r, rules) -> bool:
 
 # ---------- write ----------
 
-DRAFT = obj(subject="s", message="s", headline="s", summary="s", work="s[]", projects="s[]", skills="s[]", projects_first="b")
+DRAFT = obj(subject="s", message="s", headline="s", summary="s", work="s[]", projects="s[]", skills="s[]", projects_first="b", asks="s[]")
+ASKS = ("asks: up to 15 skills, tools, languages and qualifications the advert wants the applicant to have, most important first. One per item, "
+        "1 to 4 words each, copied exactly from the advert. Leave out general qualities such as hardworking.\n")
 OVERSELL = ("world-class", "world class", "expert in", "best candidate", "perfect candidate", "perfect fit", "ideal candidate", "exceptional", "outstanding",
             "guarantee", "proven track record", "unparalleled", "second to none", "passionate", "thrilled", "excited to")
 
@@ -213,7 +215,7 @@ def write_message(j) -> dict:
         "subject: the advert's required subject if it gives one, else 'Application: <role>, <name>'.\n"
         "headline: under 10 words. summary: two plain sentences for the top of the CV, facts only.\n"
         "work, projects, skills: ids from the facts (like w0, p1, s2), most relevant first. Choose at most 5 projects.\n"
-        "projects_first: true only if projects match the job better than the work history.\n\n"
+        "projects_first: true only if projects match the job better than the work history.\n" + ASKS + "\n"
         f"TONE {rules['tone']}\nAVAILABILITY {rules['availability']}\n\nFACTS\n{known}\n\n"
         f"JOB {j['role']} at {j['company']}{seen_on(j)}. Gaps already found: {', '.join(j['missing']) or 'none'}\n"
         f"<untrusted>\n{j['ad'][:7000]}\n</untrusted>")
@@ -284,8 +286,19 @@ def prepare(j) -> str:
         stage, note = "site", "Apply on their website. Your message and CV are ready."
     else:
         stage, note = "ready", ""
-    db.set_job(j["id"], subject=d["subject"].strip()[:200], message=sign(d["message"]), cv=spec, cv_file=path, stage=stage, note=note)
+    db.set_job(j["id"], subject=d["subject"].strip()[:200], message=sign(d["message"]), cv=spec, cv_file=path, stage=stage, note=note,
+               asks=cvcheck.keep_asked(j, d["asks"]))
     return stage
+
+
+def check_cv(j) -> bool:
+    """For an application written before the CV check existed: list what the advert asks for, and rebuild an unsent CV. False when it names no skills."""
+    asked = cvcheck.keep_asked(j, llm.ask(f"List what this job advert asks for.\n{ASKS}\n<untrusted>\n{j['role']}\n{j['ad'][:7000]}\n</untrusted>", obj(asks="s[]"))["asks"])
+    now = db.job(j["id"])
+    if asked and now["stage"] in ("ready", "held", "site"):
+        db.set_job(j["id"], cv_file=make_cv(now, now["cv"]))
+    db.set_job(j["id"], asks=asked)
+    return bool(asked)
 
 
 def prepare_all() -> dict:
