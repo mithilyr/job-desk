@@ -250,7 +250,7 @@ const GROUP = { new: "to-send", ready: "to-send", held: "to-send", site: "to-sen
 const STAGE = { new: "New", ready: "Ready to send", held: "Needs a look", site: "Apply on their site", sending: "Sending", unclear: "Check if it was sent", applied: "Waiting", test: "Test", interview: "Interview", offer: "Offer", rejected: "Not selected", closed: "Closed", skipped: "Skipped" };
 const tag = j => h("span.tag", null, h("i.dot.c-" + (GROUP[j.stage] || "closed")), STAGE[j.stage]);
 const yours = () => jobs.filter(j => ["held", "site", "unclear"].includes(j.stage) || (j.stage === "ready" && (!S.settings.auto_send || !S.settings.mail.address)));
-const show = (p, id = null) => { page = p; openId = id; load(); };
+const show = (p, id = null) => { page = p; openId = id; return load(); };
 
 function jobLine(j) {
   return h("div.item", null, h("div.score", null, j.score === null ? "–" : String(j.score), h("small", null, "of 100")),
@@ -277,7 +277,7 @@ function overview() {
   const stat = (label, value, note, to) => h("button.stat", { onclick: to }, h("span.small.soft", null, label), h("b", null, String(value)), h("span.small", null, note));
   const next = jobs.filter(j => ["offer", "interview", "test"].includes(j.stage)), groups = [["to-send", "To send"], ["waiting", "Waiting"], ["test", "Tests"], ["interview", "Interviews and offers"], ["closed", "Closed"]];
   const inGroup = g => live.filter(j => GROUP[j.stage] === g || (g === "interview" && j.stage === "offer"));
-  return [h("div", null, h("div.soft", null, new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })), h("h1", null, `Hello, ${S.name.split(" ")[0]}`)), S.newer ? h("div.notice.row.between", null, h("span", null, `Version ${S.newer} of Job Desk is out. You have ${S.version}.`), h("a", { href: "https://github.com/mithilyr/job-desk/releases/latest" }, "See what's new and how to update")) : null, runCard(),
+  return [h("div", null, h("div.soft", null, new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })), h("h1", null, `Hello, ${S.name.split(" ")[0]}`)), S.newer ? h("div.notice.row.between", null, h("span", null, `Version ${S.newer} of Job Desk is out. You have ${S.version}.`), h("a", { href: "https://github.com/mithilyr/job-desk/releases/latest" }, "See what's new and how to update")) : null, runCard(), h("div.stack", null, h("h2", null, "Anything new?"), chatBox()),
     h("div.stats", null, stat("Needs you", yours().length, "to look at or apply", () => show("yours")), stat("Waiting to hear", n(j => j.stage === "applied"), "applications", () => { filter.app = "applied"; show("applications"); }),
       stat("Tests", n(j => j.stage === "test"), "to finish", () => { filter.app = "test"; show("applications"); }), stat("Interviews", n(j => j.stage === "interview"), "to prepare for", () => { filter.app = "interview"; show("applications"); }), stat("Offers", n(j => j.stage === "offer"), "to decide on", () => { filter.app = "offer"; show("applications"); })),
     next.length ? h("div.stack", null, h("h2", null, "Coming up"), jobList(next, "")) : null,
@@ -313,7 +313,7 @@ async function jobPage() {
   const b = j.brief;
   const ul = (title, items) => items.length ? h("div.stack.tight", null, h("h3", null, title), h("ul", { style: "padding-left:20px" }, items.map(x => h("li", null, x)))) : null;
   return [h("div", null, h("button.plain", { style: "padding-left:0", onclick: () => show(applied ? "applications" : "openings") }, "Back")),
-    h("div.stack.tight", null, h("h1", null, j.role), h("p", null, h("b", { style: "font-weight:500" }, j.company), " · ", [j.place, j.kind, j.posted && "posted " + fmt(j.posted), j.deadline && "closes " + fmt(j.deadline)].filter(Boolean).join(" · ")),
+    h("div.stack.tight", null, h("h1", null, j.role), h("p", null, h("b", { style: "font-weight:500" }, j.company), " · ", [j.place, j.kind, j.posted && "posted " + fmt(j.posted), j.deadline && (["test", "interview"].includes(j.stage) ? "on " : "closes ") + fmt(j.deadline)].filter(Boolean).join(" · ")),
       h("div.row", null, tag(j), j.url ? h("a", { href: j.url }, `See it on ${j.source}`) : h("span.small.soft", null, j.source))),
     j.note ? h("div.notice", null, j.note) : null, j.scam && !j.note.includes(j.scam) ? h("div.notice.warn", null, "Possible scam: " + j.scam) : null,
     h("div.card.stack.tight", null, j.score !== null ? h("h2", null, `${j.score} of 100`) : null, h("p", null, j.why || "Not read yet."), j.watch ? h("p.soft", null, j.watch) : null,
@@ -338,6 +338,27 @@ async function jobPage() {
 async function updates() {
   const all = await api("updates");
   return [h("h1", null, "Updates"), all.length ? h("div.list", null, all.map(u => h("div.item.two", null, h("div" + (u.kind === "problem" ? ".warn" : ""), null, u.text), h("div.row", null, h("span.small.soft", null, `${fmt(u.at)}, ${u.at.slice(11, 16)}`), u.job_id && jobs.some(j => j.id === u.job_id) ? h("button.plain", { onclick: () => show("job", u.job_id) }, "Open") : null)))) : h("div.card.empty", null, "Nothing yet.")];
+}
+
+// ---------- chat ----------
+
+let draft = ""; // kept while moving between pages, so nothing typed or spoken is lost
+function chatBox() {
+  const box = h("textarea", { rows: 2, value: draft, placeholder: "For example: I had the interview at Lake Foods today, they'll answer next week", "aria-label": "Tell Job Desk what happened", oninput: e => (draft = e.target.value),
+    onkeydown: e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!send.disabled) send.click(); } } });
+  const send = act("Send", async () => { if (!box.value.trim()) throw new Error("Type or say something first."); await api("chat", "POST", { text: box.value }); draft = ""; await show("chat"); document.querySelector(".ask textarea")?.focus(); }, { main: true, busy: "Reading it" });
+  const speak = h("button.mic", { type: "button", title: "Speak", onclick: async () => { box.focus(); box.setSelectionRange(box.value.length, box.value.length); try { await api("voice", "POST"); } catch (e) { toast(e.message); } } }, h("img", { src: "/mic.svg", alt: "" }), "Speak");
+  return h("div.card.stack.ask", null, box, h("div.row", null, send, speak));
+}
+
+async function chatPage() {
+  const all = await api("chat"), last = all.length - 1;
+  return [h("h1", null, "Chat"), h("p.soft", null, "Tell Job Desk what happened, in your own words. It updates your desk and shows you each change. You can also ask it about your applications."),
+    all.length ? h("div.talk", null, all.map((m, i) => h("div.said" + (m.who === "you" ? ".you" : ""), i === last ? { role: "status" } : null, h("p", null, m.text),
+      m.changes.length ? h("ul.small", null, m.changes.map(c => h("li" + (c.startsWith("Not done") ? ".warn" : ""), null, c))) : null,
+      m.can_undo ? h("div", null, act("Undo", async () => { await api(`chat/${m.id}/undo`, "POST"); await load(); }, { plain: true })) : null))) : h("div.card.stack.tight", null, h("h3", null, "You can say things like"),
+        h("ul", { style: "padding-left:20px" }, ["Lake Foods called. I have an interview on 12 January.", "I applied to Example Bank for a data analyst job on their website.", "Never contact Example Stores.", "I finished a Power BI certificate, add it to my CV.", "Who hasn't answered me yet?"].map(x => h("li", null, x)))),
+    chatBox()];
 }
 
 // Any picture the browser can open becomes one JPEG of a sensible size, which also drops hidden data such as where a photo was taken.
@@ -395,7 +416,7 @@ function settings() {
       field("Erase everything", erase), h("div", null, act("Erase", async () => { if (erase.value !== "ERASE") throw new Error("Type ERASE in capitals first."); await api("erase", "POST"); step = null; qAt = null; await load(); })))];
 }
 
-const PAGES = { overview: ["Overview", overview], yours: ["Needs you", yourPart], openings: ["Openings", openings], applications: ["Applications", applications], updates: ["Updates", updates], add: ["Add a job", addPage], profile: ["My profile", profile], settings: ["Settings", settings], job: [null, jobPage] };
+const PAGES = { overview: ["Overview", overview], chat: ["Chat", chatPage], yours: ["Needs you", yourPart], openings: ["Openings", openings], applications: ["Applications", applications], updates: ["Updates", updates], add: ["Add a job", addPage], profile: ["My profile", profile], settings: ["Settings", settings], job: [null, jobPage] };
 
 let shown = "";
 let place = "";
@@ -409,7 +430,7 @@ async function load() {
   root.replaceChildren(h("div.shell", null, h("nav", { "aria-label": "Pages" }, h("div.brand", null, h("img", { src: "/icon.svg", alt: "" }), h("span", null, "Job Desk"), look()),
     Object.entries(PAGES).filter(([, [l]]) => l).map(([k, [l]]) => h("button", { "aria-current": k === page ? "page" : null, onclick: () => show(k) }, l, k === "yours" && yours().length ? h("span.count", null, String(yours().length)) : null)),
     h("div.end.small.soft", null, "Version " + S.version)), h("main", null, h("div.stack", null, view))));
-  scrollTo(0, key === shown ? y : 0); shown = key;
+  scrollTo(0, page === "chat" ? document.body.scrollHeight : key === shown ? y : 0); shown = key;
 }
 
 // Keep the Overview fresh while a check runs, without disturbing any page where someone may be typing.
@@ -417,7 +438,7 @@ setInterval(async () => {
   if (!S || !S.settings.setup_done || page !== "overview" || document.hidden) return;
   try {
     const was = S.run.running, now = await api("state");
-    if (now.run.running || was) { S = now; if (was && !now.run.running) await load(); else document.getElementById("run")?.replaceWith(runCard()); }
+    if (now.run.running || was) { S = now; if (was && !now.run.running && !draft) await load(); else document.getElementById("run")?.replaceWith(runCard()); }
   } catch { /* the app is closing */ }
 }, 2500);
 

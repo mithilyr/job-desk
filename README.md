@@ -196,6 +196,24 @@ It never writes to a company that has no matching job. That would be spam, and y
 
 The app is light. For dark colours, press the small moon at the top. Press the sun to go back.
 
+### Tell it what happened
+
+Did a company call you? Did you apply somewhere else? Type it in the chat, in your own words, or press **Speak** and say it. Job Desk updates your jobs and shows you each change. If something is wrong, press **Undo**.
+
+![The Chat page: a message about an interview, the change it made, and an Undo button](docs/images/chat.png)
+
+You can say things like:
+
+- "Lake Foods called. I have an interview on 12 January."
+- "I applied to Example Bank on their website."
+- "Never contact Example Stores."
+- "I finished a Power BI certificate, add it to my CV."
+- "Who hasn't answered me yet?"
+
+The chat can't send emails to employers.
+
+**About Speak:** on Windows it starts Windows voice typing (the same as pressing the Windows key and H). You see your words in the box, and nothing is used until you press **Send**. Windows sends your voice to Microsoft to turn it into words. It understands English, Tamil and many other languages, but not Sinhala yet. For Sinhala, type your message. On a Mac, use Dictation. Linux has no built-in voice typing.
+
 ### See what needs you
 
 Many jobs can only be answered on a website. They wait under **Needs you**, with your message and CV ready.
@@ -302,8 +320,9 @@ Your passwords and API keys are kept in your computer's own password store, not 
 
 **What leaves your computer:**
 
-- **To your AI:** your CV facts, your answers, the adverts, pictures you add, and replies from employers. With Ollama or LM Studio, these stay on your computer.
+- **To your AI:** your CV facts, your answers, what you write in the chat, the adverts, pictures you add, and replies from employers. With Ollama or LM Studio, these stay on your computer.
 - **To employers:** your applications, from your own email.
+- **To Microsoft, only if you press Speak on Windows:** your voice, so that Windows can turn it into words.
 - **To job boards:** a search with your job titles and country.
 - **To GitHub:** once a day, a question: "What is the newest version?" You can turn this off.
 

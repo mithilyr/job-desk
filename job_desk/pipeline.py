@@ -314,6 +314,8 @@ def why_not(j, by_hand=False) -> str:
         return "The deadline has passed."
     if not j["message"] or not j["cv_file"]:
         return "It isn't written yet."
+    if not by_hand and any(has(c, j["company"].lower()) for c in db.get("rules")["avoid_companies"]):
+        return "You asked never to contact this company."
     if j["demands"] and not by_hand:
         return "It also asks for: " + ", ".join(j["demands"])
     if sent_today() >= s["daily_limit"]:
@@ -347,6 +349,13 @@ def send(j, by_hand=False) -> bool:
         raise
     mark_applied(j, mid)
     return True
+
+
+def stage_change(j, stage) -> dict:
+    """What to store when the person says how far an application got."""
+    rank = ORDER.index(j["peak"] or "applied")
+    return {"stage": stage, "peak": ORDER[max(rank, ORDER.index(stage))] if stage in ORDER else j["peak"] or "applied",
+            "followup_on": j["followup_on"] if stage == "applied" else ""}
 
 
 def mark_applied(j, message_id=""):

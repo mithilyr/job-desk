@@ -62,6 +62,14 @@ def reply(p: str) -> dict:
         return {"text": "Lake Foods\nWe are hiring\nData Analyst, Kandy\nYou will write SQL and build Power BI reports for our shops.\nSend your CV to\njobs@lakefoods.example"}
     if "Read this job advert" in p:
         return {"is_job_advert": True, "role": "Data Analyst", "company": "Lake Foods", "place": "Kandy", "kind": "Full time", "deadline": ""}
+    if "THE PERSON SAYS NOW" in p:
+        said, c = p.split("<message>\n")[1].split("\n</message>")[0], {k: "" for k in ("job", "stage", "date", "text", "field", "role", "company")}
+        job = next((m[1] for m in re.finditer(r"^(\w+) \| [^|\n]* at ([^|\n]+) \|", p, re.M) if m[2] in said), "")
+        if "interview" in said:
+            return {"reply": "Well done, that's good news. I'm preparing a short guide for it.", "changes": [{**c, "do": "stage", "job": job, "stage": "interview", "date": "2027-01-14", "text": "At their Colombo office"}]}
+        if "Never contact" in said:
+            return {"reply": "Understood.", "changes": [{**c, "do": "list_add", "field": "avoid_companies", "text": said.split("contact ")[1].strip(". ")}]}
+        return {"reply": "Four are still waiting. You have waited longest for Quiet River and Palm Street Books.", "changes": []}
     raise SystemExit("unknown task")
 
 

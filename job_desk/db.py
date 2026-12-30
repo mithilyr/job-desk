@@ -196,7 +196,7 @@ def erase():
     """Forget everything: the database and every CV this app made."""
     import shutil
     with connect() as con:
-        for table in ("store", "answers", "jobs", "updates", "seen_mail"):
+        for table in ("store", "answers", "jobs", "updates", "seen_mail", "chat"):
             con.execute(f"DELETE FROM {table}")
     shutil.rmtree(data_dir() / "cvs", ignore_errors=True)
     (data_dir() / "original_cv.pdf").unlink(missing_ok=True)

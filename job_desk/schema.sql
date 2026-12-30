@@ -64,5 +64,15 @@ CREATE TABLE IF NOT EXISTS updates (
   text   TEXT NOT NULL
 );
 
+-- The chat. undo holds what is needed to put a message's changes back.
+CREATE TABLE IF NOT EXISTS chat (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  at      TEXT NOT NULL,
+  who     TEXT NOT NULL,
+  text    TEXT NOT NULL,
+  changes TEXT NOT NULL DEFAULT '[]',
+  undo    TEXT NOT NULL DEFAULT ''
+);
+
 -- Emails already read, so none is handled twice.
 CREATE TABLE IF NOT EXISTS seen_mail (message_id TEXT PRIMARY KEY);

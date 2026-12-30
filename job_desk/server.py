@@ -14,7 +14,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, cv, db, interview, llm, mailer, pipeline, schedule, secrets, sources, updates
+from . import __version__, chat, cv, db, interview, llm, mailer, pipeline, schedule, secrets, sources, updates
 
 WEB = Path(__file__).parent / "web"
 TOKEN = pysecrets.token_urlsafe(32)
@@ -395,15 +395,38 @@ def act(job_id: str, action: str, body: dict = Body(default={})):
         stage = body.get("stage")
         if stage not in pipeline.APPLIED or j["stage"] not in pipeline.APPLIED:
             raise HTTPException(400, "Choose a stage for a job you applied to.")
-        ranks = pipeline.ORDER
-        peak = stage if stage in ranks and ranks.index(stage) > ranks.index(j["peak"] or "applied") else j["peak"]
-        db.set_job(job_id, stage=stage, peak=peak, followup_on="" if stage != "applied" else j["followup_on"])
+        db.set_job(job_id, **pipeline.stage_change(j, stage))
         db.log(stage, f"You marked {j['company']}, {j['role']} as {stage}.", job_id)
     elif action == "brief":
         pipeline.make_brief(j)
     else:
         raise HTTPException(404, "Unknown action.")
     return get_job(job_id)
+
+
+# ---------- chat ----------
+
+@app.get("/api/chat")
+def get_chat():
+    return chat.history()
+
+
+@app.post("/api/chat")
+def post_chat(body: dict = Body(...)):
+    if not db.settings()["setup_done"]:
+        raise HTTPException(400, "Finish the setup first.")
+    return chat.say(str(body.get("text", "")))
+
+
+@app.post("/api/chat/{message_id}/undo")
+def undo_chat(message_id: int):
+    return chat.undo(message_id)
+
+
+@app.post("/api/voice")
+def start_voice():
+    chat.voice()
+    return {}
 
 
 # ---------- daily timer ----------
