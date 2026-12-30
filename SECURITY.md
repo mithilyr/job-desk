@@ -8,4 +8,5 @@ How Job Desk protects people:
 - Passwords and API keys are kept in the operating system's credential store, not in the database.
 - The AI runs without file or command tools, in an empty folder, because adverts and emails can contain hidden instructions. If you choose "Another command line AI", limiting its tools is up to you.
 - An application is only emailed to an address printed in the advert itself, within a daily limit, and never twice.
-- Your inbox is opened read-only, and only messages from employers you applied to are read in full.
+- Your inbox is opened read-only, and only messages from employers you applied to are read in full. Your Sent folder is opened the same way, and only messages you wrote to those employers, or to the address in an advert Job Desk found, are read in full.
+- The Claude app can reach your jobs only after you run `job-desk connect`. It is started by the Claude app on your computer and opens no port. It can read jobs, adverts and application texts, and change a job's stage, date or note. It has no tool that sends email or changes settings, rules, CV facts or passwords. Claude is told that adverts and emails are information, not instructions, and every change can be undone in Job Desk.

@@ -6,6 +6,9 @@ job-desk schedule   check every day even when the app is closed (the same switch
 job-desk unschedule stop that
 job-desk news       print what happened since the last time you asked, for another tool to send to your phone
 job-desk daily      what the scheduler runs: one check, if today's isn't done yet
+job-desk watch      what the scheduler keeps running: read replies when they arrive
+job-desk connect    let your Claude app read your jobs and update them (job-desk disconnect stops that)
+job-desk mcp        what the Claude app starts to do so
 """
 
 import argparse
@@ -22,15 +25,24 @@ from . import __version__, db
 
 def main():
     p = argparse.ArgumentParser(prog="job-desk", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", nargs="?", default="open", choices=["open", "run", "daily", "news", "schedule", "unschedule"])
+    p.add_argument("command", nargs="?", default="open", choices=["open", "run", "daily", "watch", "news", "schedule", "unschedule", "connect", "disconnect", "mcp"])
     p.add_argument("--browser", action="store_true", help="use the web browser instead of a window")
     p.add_argument("--data", metavar="FOLDER", help="keep the database in this folder")
     p.add_argument("--version", action="version", version=__version__)
     a = p.parse_args()
     if a.data:
         os.environ["JOB_DESK_HOME"] = a.data
+    if a.command == "mcp":  # before anything touches the data: the Claude app may see a private copy of it
+        from . import claude_app
+        return claude_app.serve()
     db.init()
-    if a.command in ("run", "daily"):
+    if a.command in ("connect", "disconnect"):
+        from . import claude_app
+        try:
+            print(getattr(claude_app, a.command)())
+        except (ValueError, OSError) as e:
+            sys.exit(str(e))
+    elif a.command in ("run", "daily"):
         from . import pipeline
         if a.command == "daily" and not pipeline.due():
             return
@@ -41,6 +53,9 @@ def main():
         except Exception as e:  # nobody sees a scheduled run fail, so leave a note in the app
             db.log("problem", f"The check stopped early: {type(e).__name__}: {e}")
             raise
+    elif a.command == "watch":
+        from . import watch
+        watch.run(background=True)
     elif a.command == "news":
         print(news())
     elif a.command in ("schedule", "unschedule"):
@@ -55,7 +70,7 @@ def news() -> str:
     fresh = [u for u in db.updates(200) if u["id"] > last]
     if not fresh:
         return ""
-    db.put("news_until", fresh[0]["id"])
+    db.put("news_until", max(u["id"] for u in fresh))
     waiting = len(db.jobs("stage IN ('held','site','unclear')"))
     lines = ["Job Desk"] + [f"- {u['text']}" for u in reversed(fresh[:30])]
     return "\n".join(lines + ([f"{waiting} waiting for you under Needs you."] if waiting else []))
@@ -64,7 +79,7 @@ def news() -> str:
 def open_app(use_browser):
     import uvicorn
 
-    from . import server
+    from . import server, watch
 
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -73,6 +88,7 @@ def open_app(use_browser):
     web = uvicorn.Server(uvicorn.Config(server.app, host="127.0.0.1", port=port, log_level="warning", log_config=None))
     threading.Thread(target=web.run, daemon=True).start()
     threading.Thread(target=server.timer, daemon=True).start()
+    threading.Thread(target=watch.run, daemon=True).start()
     while not web.started:
         time.sleep(0.05)
     url = f"http://127.0.0.1:{port}/open?t={server.TOKEN}"
@@ -122,7 +138,7 @@ def schedule(on):
     except ValueError as e:
         sys.exit(str(e))
     db.save_settings({"when_closed": on})
-    print(f"Job Desk will check every day at {at}, even when it is closed." if on else "The daily task is removed.")
+    print(f"Job Desk will check every day at {at} and read replies when they arrive, even when it is closed." if on else "The scheduled tasks are removed.")
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, chat, cv, db, interview, llm, mailer, pipeline, schedule, secrets, sources, updates
+from . import __version__, chat, cv, db, interview, llm, mailer, pipeline, schedule, secrets, sources, updates, watch
 
 WEB = Path(__file__).parent / "web"
 TOKEN = pysecrets.token_urlsafe(32)
@@ -80,6 +80,7 @@ def get_state():
         "installed": llm.detect(), "can_search": llm.can_search(), "mail_presets": mailer.PRESETS,
         "sources": [{"id": k, "name": v[0], "about": v[1]} for k, v in sources.SOURCES.items()],
         "run": pipeline.state, "last_run": db.get("last_run"), "sent_today": pipeline.sent_today(),
+        "watching": bool(watch.status()), "latest": max((u["id"] for u in db.updates(1)), default=0),
     }
 
 
@@ -318,7 +319,7 @@ def finish(body: dict = Body(...)):
 def get_jobs():
     rows = db.jobs(order="added DESC, score DESC")
     for j in rows:
-        for big in ("ad", "message", "cv", "cv_file"):
+        for big in ("ad", "message", "cv", "cv_file", "trail"):
             j.pop(big)
         j["brief"] = bool(j["brief"])
     return rows
@@ -330,6 +331,7 @@ def get_job(job_id: str):
     j["blocked"] = pipeline.why_not(j, by_hand=True) if j["message"] else ""
     j["has_cv"] = bool(j.pop("cv_file"))
     j["brief"] = json.loads(j["brief"]) if j["brief"] else None
+    j["history"] = pipeline.history(j)
     return j
 
 
@@ -432,6 +434,10 @@ def start_voice():
 # ---------- daily timer ----------
 
 def timer():
+    try:
+        schedule.add_watching()
+    except ValueError as e:
+        db.log("problem", f"Replies can only be read as they arrive while this window is open. {e}")
     while True:
         try:
             updates.look()

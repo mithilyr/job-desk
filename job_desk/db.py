@@ -9,13 +9,22 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
-JSON_FIELDS = ("missing", "demands", "cv")
+JSON_FIELDS = ("missing", "demands", "cv", "trail")
+
+
+SHARED = Path.home() / ".job-desk"  # Windows only, after `job-desk connect`: the Claude app can't see the real AppData
+
+
+def shared() -> bool:
+    return sys.platform == "win32" and (SHARED / "jobdesk.db").exists()
 
 
 def data_dir() -> Path:
     """Where the database and CVs live. JOB_DESK_HOME overrides it."""
     if os.environ.get("JOB_DESK_HOME"):
         d = Path(os.environ["JOB_DESK_HOME"])
+    elif shared():
+        d = SHARED
     elif sys.platform == "win32":
         d = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "JobDesk"
     elif sys.platform == "darwin":
@@ -42,6 +51,10 @@ def connect():
 def init():
     with connect() as con:
         con.executescript((Path(__file__).parent / "schema.sql").read_text("utf-8"))
+        have = {r["name"] for r in con.execute("PRAGMA table_info(jobs)")}
+        for name, empty in (("outcome", "''"), ("trail", "'[]'")):  # added in 0.6.0
+            if name not in have:
+                con.execute(f"ALTER TABLE jobs ADD COLUMN {name} TEXT NOT NULL DEFAULT {empty}")
     saved = get("settings")
     if saved and not get("has_lk_employers"):  # added in 0.3.0: switch it on for people who already use the Sri Lankan sources
         if "itpro_lk" in saved.get("sources", []) and "lk_employers" not in saved["sources"]:
@@ -111,6 +124,27 @@ def job(job_id) -> dict | None:
     return found[0] if found else None
 
 
+COMPANY_ENDINGS = {"pvt", "private", "ltd", "limited", "plc", "pte", "pty", "inc", "llc", "co", "company", "sri", "lanka"}
+
+
+def company_key(name) -> str:
+    """'Example (Pvt) Ltd' and 'Example Private Limited' are one employer."""
+    words = re.findall(r"[a-z0-9]+", name.lower())
+    return "".join(w for w in words if w not in COMPANY_ENDINGS) or "".join(words)
+
+
+def role_key(role) -> str:
+    return re.sub(r"[^a-z0-9]+", "", re.sub(r"\(.*?\)", "", role.lower())) or role.lower()
+
+
+def known(j) -> bool:
+    """True when this opening is already here, perhaps from another board or with the company written differently."""
+    with connect() as con:
+        rows = con.execute("SELECT company, role, url FROM jobs").fetchall()
+    company, role, url = company_key(j["company"]), role_key(j["role"]), j["url"].rstrip("/")
+    return any(company_key(r["company"]) == company and (role_key(r["role"]) == role or (re.search(r"\d{4}", url) and r["url"].rstrip("/") == url)) for r in rows)
+
+
 def add_job(j: dict) -> bool:
     cols = [c for c in j if c.isidentifier()]
     vals = [json.dumps(j[c]) if c in JSON_FIELDS else j[c] for c in cols]
@@ -140,7 +174,13 @@ def log(kind, text, job_id=None):
 
 def updates(limit=200) -> list[dict]:
     with connect() as con:
-        return [dict(r) for r in con.execute("SELECT * FROM updates ORDER BY id DESC LIMIT ?", (limit,))]
+        return [dict(r) for r in con.execute("SELECT * FROM updates ORDER BY at DESC, id DESC LIMIT ?", (limit,))]
+
+
+def history(job_id) -> list[dict]:
+    """Everything logged about one job, oldest first."""
+    with connect() as con:
+        return [dict(r) for r in con.execute("SELECT * FROM updates WHERE job_id=? ORDER BY at, id", (job_id,))]
 
 
 def answers() -> list[dict]:
@@ -179,17 +219,17 @@ def mark_mail(mid):
         con.execute("INSERT OR IGNORE INTO seen_mail VALUES(?)", (mid,))
 
 
-def take_run_lock() -> bool:
-    """One run at a time across processes. A lock left by a crash expires after two hours."""
-    old = (datetime.now() - timedelta(hours=2)).isoformat(timespec="seconds")
+def take_run_lock(name="run_lock", minutes=120) -> bool:
+    """One run at a time across processes. A lock left by a crash expires after `minutes`."""
+    old = (datetime.now() - timedelta(minutes=minutes)).isoformat(timespec="seconds")
     with connect() as con:
-        con.execute("DELETE FROM store WHERE key='run_lock' AND value < ?", (json.dumps(old),))
-        return con.execute("INSERT OR IGNORE INTO store VALUES('run_lock',?)", (json.dumps(now()),)).rowcount == 1
+        con.execute("DELETE FROM store WHERE key=? AND value < ?", (name, json.dumps(old)))
+        return con.execute("INSERT OR IGNORE INTO store VALUES(?,?)", (name, json.dumps(now()))).rowcount == 1
 
 
-def drop_run_lock():
+def drop_run_lock(name="run_lock"):
     with connect() as con:
-        con.execute("DELETE FROM store WHERE key='run_lock'")
+        con.execute("DELETE FROM store WHERE key=?", (name,))
 
 
 def erase():

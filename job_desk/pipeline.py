@@ -6,6 +6,7 @@ The AI suggests. Plain code decides whether anything may be sent (see `why_not`)
 import json
 import re
 import threading
+import time
 from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -61,7 +62,9 @@ def keep(j, rules) -> bool:
     more = j.pop("more", None)
     if not (j["role"] and j["company"] and worth_reading(j, rules)):
         return False
-    if more and not db.job(j["id"]):  # this source sends the advert separately: ask only for new jobs whose title fits
+    if db.known(j):
+        return False
+    if more:  # this source sends the advert separately: ask only for new jobs whose title fits
         try:
             j["ad"] = sources.strip_html(more())[:15000]
         except Exception:
@@ -320,12 +323,12 @@ def why_not(j, by_hand=False) -> str:
         return "It also asks for: " + ", ".join(j["demands"])
     if sent_today() >= s["daily_limit"]:
         return f"Today's limit of {s['daily_limit']} emails is reached."
-    same = [x for x in db.jobs("message_id!='' AND id!=?", (j["id"],))
-            if x["email"].lower() == j["email"].lower() or x["company"].strip().lower() == j["company"].strip().lower()]
+    same = [x for x in db.jobs("(message_id!='' OR applied_at!='') AND id!=?", (j["id"],))  # by email or on a website
+            if x["email"].lower() == j["email"].lower() or db.company_key(x["company"]) == db.company_key(j["company"])]
     recent = [x for x in same if x["applied_at"][:10] > add_days(-14)]
     if recent and not by_hand:
         return f"You already wrote to {j['company']} in the last two weeks."
-    if any(x["role"].lower() == j["role"].lower() for x in same):
+    if any(db.role_key(x["role"]) == db.role_key(j["role"]) for x in same):
         return "You already applied for this role."
     return ""
 
@@ -355,7 +358,21 @@ def stage_change(j, stage) -> dict:
     """What to store when the person says how far an application got."""
     rank = ORDER.index(j["peak"] or "applied")
     return {"stage": stage, "peak": ORDER[max(rank, ORDER.index(stage))] if stage in ORDER else j["peak"] or "applied",
-            "followup_on": j["followup_on"] if stage == "applied" else ""}
+            "followup_on": j["followup_on"] if stage == "applied" else "", "outcome": ""}
+
+
+STEPS = {"applied": "Applied", "step": "Update", "followup": "You followed up", "reply": "They answered", "test": "Test", "interview": "Interview", "offer": "Offer",
+         "hired": "You accepted", "rejected": "Not selected", "mine": "You withdrew", "missed": "Missed deadline", "silent": "Went silent"}
+
+
+def history(j) -> list[dict]:
+    """One application's story, oldest first: the steps from before Job Desk, then what it logged."""
+    steps = [{"date": s.get("d", ""), "title": s.get("t") or STEPS.get(s.get("k"), "Update"), "note": s.get("n", "")} for s in j["trail"] or []]
+    told = any(s.get("k") == "applied" for s in j["trail"] or [])
+    logged = [u for u in db.history(j["id"]) if u["kind"] != "brief" and not (told and u["kind"] == "sent")]
+    if j["applied_at"] and not told and not any(u["kind"] == "sent" for u in logged):
+        steps.insert(0, {"date": j["applied_at"], "title": "Applied", "note": ""})
+    return steps + [{"date": u["at"], "title": u["text"], "note": ""} for u in logged]
 
 
 def mark_applied(j, message_id=""):
@@ -415,7 +432,7 @@ def read_replies() -> int:
         if r["kind"] in ("receipt", "other"):
             continue
         n += 1
-        change = {"note": r["summary"][:300], "followup_on": ""}
+        change = {"note": r["summary"][:300], "followup_on": "", "outcome": ""}
         if r["kind"] == "rejected":
             change["stage"] = "rejected"
         elif r["kind"] in ORDER and ORDER.index(r["kind"]) >= ORDER.index(j["peak"] or "applied"):
@@ -425,6 +442,73 @@ def read_replies() -> int:
         if r["kind"] in ("interview", "test") and not j["brief"]:
             make_brief(db.job(j["id"]))
     return n
+
+
+SENT = obj(kind={"type": "string", "enum": ["application", "withdrew", "other"]})
+
+
+def match_sent(head, applied, waiting):
+    """Which job an email the person wrote is about: by thread, then the advert's own address, then the employer's domain."""
+    for j in applied:
+        if j["message_id"] and j["message_id"] in head["refs"]:
+            return j
+    hits = [j for j in waiting if j["email"].lower() in head["to"]]
+    if len(hits) > 1:  # one address for several adverts: the subject must name the role
+        hits = [j for j in hits if has(j["role"], head["subject"].lower())]
+    if hits:
+        return hits[0] if len(hits) == 1 else None
+    return next((j for a in head["to"] if (j := match_reply({"from": a, "refs": head["refs"]}, applied))), None)
+
+
+def read_sent() -> int:
+    """Notice what the person wrote to employers from their own email program."""
+    if not db.settings()["mail"].get("address"):
+        return 0
+    since = db.get("sent_since")
+    if not since:  # start from now: older messages were already told to Job Desk, or sent by it
+        db.put("sent_since", time.time())
+        return 0
+    applied = db.jobs("stage IN ('applied','test','interview','offer')", order="applied_at DESC")
+    waiting = db.jobs("email!='' AND stage IN ('new','skipped','ready','held','site','unclear')")
+    if not applied and not waiting:
+        return 0
+    n = 0
+    for mail in mailer.sent(14, lambda h: h["time"] >= since and match_sent(h, applied, waiting) is not None):
+        j = db.job(match_sent(mail, applied, waiting)["id"])
+        if j["stage"] == "sending":
+            continue  # looked at again next time
+        r = llm.ask(
+            f"This person sent this email to an employer, about {j['role']} at {j['company']}. Say what it is. "
+            "'application': they apply for the job. 'withdrew': they clearly say they no longer want it. 'other': anything else.\n\n"
+            f"<untrusted>\nSubject: {mail['subject']}\n{mail['text']}\n</untrusted>", SENT)
+        db.mark_mail(mail["id"])
+        if j["stage"] not in ORDER:
+            if r["kind"] != "application":
+                continue
+            mark_applied(j, mail["id"])
+            db.set_job(j["id"], subject=mail["subject"][:200], followup_on="")  # they write to this employer themselves
+        elif r["kind"] == "withdrew":
+            db.set_job(j["id"], stage="closed", followup_on="", note="You withdrew.", outcome="mine")
+            db.log("closed", f"You withdrew: {j['company']}, {j['role']}", j["id"])
+        else:  # they just wrote, so an automatic follow-up has to wait
+            if j["followup_on"]:
+                db.set_job(j["id"], followup_on=max(j["followup_on"], add_days(10)))
+            db.log("wrote", f"You wrote to {j['company']}, {j['role']}", j["id"])
+        n += 1
+    return n
+
+
+def check_mail() -> int | None:
+    """Read new replies and what the person sent. Returns the number of replies, or None if another check is reading them now."""
+    if not db.take_run_lock("mail_lock", 30):
+        return None
+    try:
+        try:
+            return read_replies()
+        finally:
+            read_sent()
+    finally:
+        db.drop_run_lock("mail_lock")
 
 
 BRIEF = obj(company="s", check="s[]", topics="s[]", stories="s[]", questions="s[]")
@@ -502,7 +586,7 @@ def run() -> str:
     try:
         for j in db.jobs("stage='sending'"):  # the app closed in the middle of a send
             db.set_job(j["id"], stage="unclear", note="The app closed while sending. Check your Sent folder.")
-        replies = step("Replies", read_replies)
+        replies = step("Replies", check_mail)
         found = step("Search", find)
         good = step("Choosing", choose)
         written = step("Writing", prepare_all) or {}

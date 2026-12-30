@@ -266,7 +266,7 @@ function runCard() {
     h("h3", null, r.running ? "Working now" : s.paused ? "Paused" : "Last check"),
     r.running ? h("div.row", null, h("span.spin"), r.step) : h("p", null, last ? `${fmt(last.at)}: ${last.summary}` : "No check yet."),
     !r.running && last && last.problems.length ? h("p.small.warn", null, last.problems.join(" ")) : null,
-    h("p.small.soft", null, s.paused ? "Nothing is searched or sent until you turn it back on." : `Every day at ${s.daily_time}, ${s.when_closed ? "even when this window is closed" : "while this window is open"}. ${S.sent_today} of ${s.daily_limit} emails used today.`)),
+    h("p.small.soft", null, s.paused ? "Nothing is searched or sent until you turn it back on." : `Every day at ${s.daily_time}, ${s.when_closed ? "even when this window is closed" : "while this window is open"}. ${S.sent_today} of ${s.daily_limit} emails used today.${S.watching ? " Replies are read as they arrive." : ""}`)),
     h("div.row", null, r.running ? null : act("Check now", async () => { await api("run", "POST"); await load(); }, { main: true }),
       act(s.paused ? "Turn back on" : "Pause", async () => { await api("settings", "PUT", { paused: !s.paused }); await load(); })));
 }
@@ -291,7 +291,7 @@ function overview() {
 const yourPart = () => [h("h1", null, "Needs you"), h("p.soft", null, "Most of these can only be answered on the employer's website. Your message and CV are ready: open one, copy, attach, apply."), jobList(yours().sort((a, b) => b.score - a.score), "Nothing needs you right now.")];
 
 function openings() {
-  const tabs = [["fit", "Fits you", j => ["new", "ready", "held", "site"].includes(j.stage) && j.score !== null], ["unread", "Not read yet", j => j.stage === "new" && j.score === null], ["skipped", "Skipped", j => j.stage === "skipped"]];
+  const tabs = [["fit", "Fits you", j => ["ready", "held", "site"].includes(j.stage) || (j.stage === "new" && j.score !== null)], ["unread", "Not read yet", j => j.stage === "new" && j.score === null], ["skipped", "Skipped", j => j.stage === "skipped"]];
   const on = filter.open || "fit", q = (filter.q || "").toLowerCase(), box = h("div");
   const draw = () => box.replaceChildren(jobList(jobs.filter(tabs.find(t => t[0] === on)[2]).filter(j => !filter.q || `${j.role} ${j.company} ${j.place}`.toLowerCase().includes(filter.q.toLowerCase())).sort((a, b) => (b.score ?? -1) - (a.score ?? -1)), "Nothing here."));
   draw();
@@ -316,7 +316,7 @@ async function jobPage() {
     h("div.stack.tight", null, h("h1", null, j.role), h("p", null, h("b", { style: "font-weight:500" }, j.company), " · ", [j.place, j.kind, j.posted && "posted " + fmt(j.posted), j.deadline && (["test", "interview"].includes(j.stage) ? "on " : "closes ") + fmt(j.deadline)].filter(Boolean).join(" · ")),
       h("div.row", null, tag(j), j.url ? h("a", { href: j.url }, `See it on ${j.source}`) : h("span.small.soft", null, j.source))),
     j.note ? h("div.notice", null, j.note) : null, j.scam && !j.note.includes(j.scam) ? h("div.notice.warn", null, "Possible scam: " + j.scam) : null,
-    h("div.card.stack.tight", null, j.score !== null ? h("h2", null, `${j.score} of 100`) : null, h("p", null, j.why || "Not read yet."), j.watch ? h("p.soft", null, j.watch) : null,
+    h("div.card.stack.tight", null, j.score !== null ? h("h2", null, `${j.score} of 100`) : null, h("p", null, j.why || (applied || j.stage !== "new" ? "No score for this one." : "Not read yet.")), j.watch ? h("p.soft", null, j.watch) : null,
       j.missing.length ? h("p.small", null, "Not in your facts: " + j.missing.join(", ")) : null, j.demands.length ? h("p.small", null, "Also asks for: " + j.demands.join(", ")) : null),
     b ? h("div.card.stack", null, h("h2", null, "Interview brief"), h("p", null, b.company), ul("Check before you go", b.check), ul("Likely topics", b.topics), ul("Stories to tell", b.stories), ul("Questions to ask", b.questions)) : null,
     j.message ? h("div.card.stack", null, h("h2", null, applied ? "What was sent" : "Your application"), field("Subject", subject), field("Message", message),
@@ -332,12 +332,81 @@ async function jobPage() {
       ["new", "ready", "held", "site"].includes(j.stage) ? act("Not for me", () => did("skip"), { plain: true }) : null, j.stage === "skipped" ? act("Bring it back", () => did("restore")) : null,
       applied && !b ? act("Prepare an interview brief", () => did("brief"), { busy: "Preparing, a few minutes" }) : null),
     applied ? h("div.card", null, field("Where it stands", h("select", { onchange: e => did("stage", { stage: e.target.value }).catch(x => toast(x.message)) }, ["applied", "test", "interview", "offer", "rejected", "closed"].map(s => h("option", { value: s, selected: s === j.stage }, STAGE[s]))))) : null,
+    applied ? h("div.card.stack", null, h("h2", null, "What happened"), timeline(j.history)) : null,
     h("div.stack", null, h("h2", null, "The advert"), h("pre.ad", null, j.ad || "This source gives only a title. Open the link to read the advert, then paste it under Add a job."))];
 }
 
 async function updates() {
   const all = await api("updates");
   return [h("h1", null, "Updates"), all.length ? h("div.list", null, all.map(u => h("div.item.two", null, h("div" + (u.kind === "problem" ? ".warn" : ""), null, u.text), h("div.row", null, h("span.small.soft", null, `${fmt(u.at)}, ${u.at.slice(11, 16)}`), u.job_id && jobs.some(j => j.id === u.job_id) ? h("button.plain", { onclick: () => show("job", u.job_id) }, "Open") : null)))) : h("div.card.empty", null, "Nothing yet.")];
+}
+
+// ---------- flow ----------
+
+const LEVEL = { applied: 1, test: 2, interview: 3, offer: 4 };
+const NODES = [[["applied", "Applied"]], [["answered", "Answered"], ["unanswered", "No answer"]],
+  [["interview", "Interview"], ["test", "Test only"], ["nointerview", "No interview"], ["waiting", "Still waiting"], ["quiet", "Quiet 30+ days"], ["ended", "Closed, no answer"]],
+  [["offer", "Offer"], ["going", "In progress"], ["rejected", "Not selected"], ["missed", "Missed deadline"], ["withdrew", "I withdrew"], ["silent", "Went silent"], ["closed", "Closed"]],
+  [["accepted", "I accepted"], ["deciding", "Deciding"], ["declined", "I declined"]]];
+const ALWAYS = ["applied", "answered", "unanswered", "interview", "offer", "rejected"]; // the other boxes appear once something is in them
+
+// The boxes one application passed through, left to right.
+function flowPath(j) {
+  const k = LEVEL[j.peak] || 1, o = j.outcome, no = j.stage === "rejected", days = (Date.now() - new Date(j.applied_at)) / 864e5;
+  if (k === 1 && !no) return ["applied", "unanswered", o === "silent" || (j.stage !== "closed" && days > 30) ? "quiet" : j.stage === "closed" ? "ended" : "waiting"];
+  const p = ["applied", "answered", k === 1 ? "nointerview" : k === 2 ? "test" : "interview"];
+  if (no) return [...p, "rejected"];
+  if (k === 4) return [...p, "offer", o === "hired" ? "accepted" : j.stage === "closed" ? "declined" : "deciding"];
+  return [...p, { mine: "withdrew", missed: "missed", silent: "silent" }[o] || (j.stage === "closed" ? "closed" : "going")];
+}
+
+function draw(tag, props, ...kids) { // like h(), for the chart's shapes
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(props)) k.startsWith("on") ? el.addEventListener(k.slice(2), v) : el.setAttribute(k, v);
+  el.append(...kids);
+  return el;
+}
+
+function flowChart(all, on, picked, choose) {
+  const W = 1080, B = 140, k = Math.min(18, 300 / all.length), count = {}, links = {}, at = {};
+  all.forEach(({ p }) => p.forEach((n, i) => { count[n] = (count[n] || 0) + 1; if (i) links[p[i - 1] + ">" + n] = (links[p[i - 1] + ">" + n] || 0) + 1; }));
+  const cols = NODES.map(c => c.filter(([n]) => count[n] || ALWAYS.includes(n))).filter(c => c.length), gap = (W - NODES.length * B) / (NODES.length - 1);
+  const tall = n => Math.max(48, (count[n] || 0) * k), total = c => c.reduce((a, [n]) => a + tall(n) + 16, -16), H = Math.max(...cols.map(total));
+  cols.forEach((c, i) => { let y = (H - total(c)) / 2; c.forEach(([n]) => { at[n] = { x: i * (B + gap), y: y + 2, h: tall(n), in: 0, out: 0 }; y += tall(n) + 16; }); });
+  const shapes = [];
+  cols.slice(0, -1).forEach((c, i) => c.forEach(([a]) => cols[i + 1].forEach(([b]) => {
+    const v = links[a + ">" + b]; if (!v) return;
+    const A = at[a], Z = at[b], w = v * k, y1 = A.y + (A.h - count[a] * k) / 2 + A.out, y2 = Z.y + (Z.h - count[b] * k) / 2 + Z.in, x1 = A.x + B, x2 = Z.x, m = (x1 + x2) / 2;
+    A.out += w; Z.in += w;
+    shapes.push(draw("path", { class: "f-link" + (a === "offer" || b === "offer" ? " hot" : ""), d: `M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}V${y2 + w}C${m} ${y2 + w} ${m} ${y1 + w} ${x1} ${y1 + w}Z` }));
+  })));
+  (picked || []).slice(1).forEach((b, i) => {
+    const A = at[picked[i]], Z = at[b], x1 = A.x + B, x2 = Z.x, m = (x1 + x2) / 2, y1 = A.y + A.h / 2, y2 = Z.y + Z.h / 2;
+    shapes.push(draw("path", { class: "f-line", d: `M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}` }));
+  });
+  cols.flat().forEach(([n, label]) => {
+    const p = at[n], c = count[n] || 0, pick = () => c && choose(n);
+    shapes.push(draw("g", { class: "f-box" + (c ? "" : " none") + (n === "offer" && c ? " hot" : "") + (n === on || (picked || []).includes(n) ? " on" : ""), tabindex: c ? 0 : -1, role: "button", "aria-pressed": String(n === on), "aria-label": `${label}, ${c}`,
+      onclick: pick, onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } } },
+      draw("rect", { x: p.x + 2, y: p.y, width: B - 4, height: p.h, rx: 11 }),
+      draw("text", { x: p.x + B / 2, y: p.y + p.h / 2 - 2, class: "f-n" }, String(c)), draw("text", { x: p.x + B / 2, y: p.y + p.h / 2 + 16 }, label)));
+  });
+  return draw("svg", { viewBox: `0 0 ${W} ${H + 4}`, class: "f-chart", role: "group", "aria-label": "Where your applications went" }, ...shapes);
+}
+
+const timeline = steps => h("ol.trail", null, steps.map(s => h("li", null, h("b", null, s.title), h("span.small.soft", null, fmt(s.date)), s.note ? h("span.small", null, s.note) : null)));
+
+async function flowPage() {
+  const all = jobs.filter(j => j.applied_at).map(j => ({ j, p: flowPath(j) })).sort((a, b) => a.j.company.localeCompare(b.j.company));
+  if (!all.length) return [h("h1", null, "Flow"), h("div.card.empty", null, "Your applications will show here, from sent to answer.")];
+  const one = all.find(x => x.j.id === filter.track), on = filter.flow || "", inBox = on ? all.filter(x => x.p.includes(on)) : [], label = on && NODES.flat().find(n => n[0] === on)[1];
+  const answered = all.filter(x => x.p[1] === "answered").length, pick = id => { filter.track = id; load(); };
+  return [h("h1", null, `${answered} of ${all.length} applications got an answer`), h("p.soft", null, "Automatic receipts don't count as an answer. Select a box to see which applications are in it."),
+    h("div.card.f-scroll", null, flowChart(all, on, one?.p, n => { filter.flow = n === on ? "" : n; load(); })),
+    inBox.length ? h("div.card.stack.tight", null, h("h2", null, `${label}: ${inBox.length}`), h("div.chips", null, inBox.map(({ j }) => h("button", { "aria-pressed": String(j.id === filter.track), onclick: () => pick(j.id) }, `${j.company}: ${j.role}`)))) : null,
+    h("div.card.stack", null, h("h2", null, "Follow one application"),
+      h("select", { "aria-label": "Application", onchange: e => pick(e.target.value) }, h("option", { value: "" }, "Choose an application"), all.map(({ j }) => h("option", { value: j.id, selected: j.id === filter.track }, `${j.company}: ${j.role}`))),
+      one ? [timeline((await api("jobs/" + one.j.id)).history), h("div", null, h("button", { onclick: () => show("job", one.j.id) }, "Open this job"))] : null)];
 }
 
 // ---------- chat ----------
@@ -406,7 +475,7 @@ function settings() {
       h("div.cols", null, field("Most emails in one day", h("input", { type: "number", min: 1, max: 25, value: s.daily_limit, onchange: e => set({ daily_limit: Number(e.target.value) || 10 }) })), field("Daily check at", h("input", { type: "time", value: s.daily_time, onchange: e => set({ daily_time: e.target.value }) })),
         field("Adverts to read in one check", h("input", { type: "number", min: 5, max: 200, value: s.max_checks, onchange: e => set({ max_checks: Number(e.target.value) || 40 }) }), "More uses more of your AI plan."),
         field("CV to attach", h("select", { onchange: e => set({ cv_mode: e.target.value }) }, h("option", { value: "tailored", selected: s.cv_mode === "tailored" }, "A CV arranged for each job"), h("option", { value: "original", selected: s.cv_mode === "original" }, "Always my own PDF"))))),
-    h("div.card.stack", null, h("h2", null, "Running"), tick("Also check when this window is closed", s.when_closed, v => ({ when_closed: v }), "Your computer starts the daily check by itself. It must be on, and you must be signed in to it. If it was off at that time, the check runs later that day."),
+    h("div.card.stack", null, h("h2", null, "Running"), tick("Also check when this window is closed", s.when_closed, v => ({ when_closed: v }), "Your computer starts the daily check by itself, and reads replies when they arrive. It must be on, and you must be signed in to it. If it was off at that time, the check runs later that day."),
       tick("Tell me when a new version is out", s.check_updates, v => ({ check_updates: v }), "Asks GitHub once a day. Nothing is installed by itself.")),
     h("div.card.stack", null, h("h2", null, "Where to look"), S.sources.map(x => tick(x.name, s.sources.includes(x.id), v => ({ sources: v ? [...s.sources, x.id] : s.sources.filter(y => y !== x.id) }), x.about)),
       S.can_search ? tick("Also let my AI search the web", s.ai_search, v => ({ ai_search: v }), "Finds adverts on employers' own sites. Only your job titles and places are sent, and it uses more of your plan.") : h("p.small.soft", null, "Web search by AI needs a Claude or ChatGPT subscription.")),
@@ -416,7 +485,7 @@ function settings() {
       field("Erase everything", erase), h("div", null, act("Erase", async () => { if (erase.value !== "ERASE") throw new Error("Type ERASE in capitals first."); await api("erase", "POST"); step = null; qAt = null; await load(); })))];
 }
 
-const PAGES = { overview: ["Overview", overview], chat: ["Chat", chatPage], yours: ["Needs you", yourPart], openings: ["Openings", openings], applications: ["Applications", applications], updates: ["Updates", updates], add: ["Add a job", addPage], profile: ["My profile", profile], settings: ["Settings", settings], job: [null, jobPage] };
+const PAGES = { overview: ["Overview", overview], chat: ["Chat", chatPage], yours: ["Needs you", yourPart], openings: ["Openings", openings], applications: ["Applications", applications], flow: ["Flow", flowPage], updates: ["Updates", updates], add: ["Add a job", addPage], profile: ["My profile", profile], settings: ["Settings", settings], job: [null, jobPage] };
 
 let shown = "";
 let place = "";
@@ -437,8 +506,9 @@ async function load() {
 setInterval(async () => {
   if (!S || !S.settings.setup_done || page !== "overview" || document.hidden) return;
   try {
-    const was = S.run.running, now = await api("state");
-    if (now.run.running || was) { S = now; if (was && !now.run.running && !draft) await load(); else document.getElementById("run")?.replaceWith(runCard()); }
+    const was = S.run.running, had = S.latest, now = await api("state");
+    if (!was && !now.run.running && now.latest !== had && !draft) await load(); // an email arrived
+    else if (now.run.running || was) { S = now; if (was && !now.run.running && !draft) await load(); else document.getElementById("run")?.replaceWith(runCard()); }
   } catch { /* the app is closing */ }
 }, 2500);
 

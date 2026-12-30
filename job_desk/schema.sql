@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS answers (
 
 -- Every opening and application.
 -- stage: new, skipped, ready, held, site, sending, unclear, applied, test, interview, offer, rejected, closed
+-- outcome: how it ended when the stage doesn't say: mine (they withdrew), silent, missed, hired
+-- trail: steps from before Job Desk, as [{"k": kind, "d": date, "t": title, "n": note}]
 CREATE TABLE IF NOT EXISTS jobs (
   id          TEXT PRIMARY KEY,
   role        TEXT NOT NULL,
@@ -51,7 +53,9 @@ CREATE TABLE IF NOT EXISTS jobs (
   message_id  TEXT NOT NULL DEFAULT '',
   followups   INTEGER NOT NULL DEFAULT 0,
   followup_on TEXT NOT NULL DEFAULT '',
-  brief       TEXT NOT NULL DEFAULT ''
+  brief       TEXT NOT NULL DEFAULT '',
+  outcome     TEXT NOT NULL DEFAULT '',
+  trail       TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS jobs_stage ON jobs(stage);
 

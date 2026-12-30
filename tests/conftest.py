@@ -23,6 +23,7 @@ def desk(tmp_path, monkeypatch):
     sent = []
     monkeypatch.setattr(pipeline.mailer, "send", lambda to, subject, body, cv=None, reply_to="": sent.append((to, subject, body, cv, reply_to)) or f"<{len(sent)}@example.com>")
     monkeypatch.setattr(pipeline.mailer, "inbox", lambda days, wanted: [])
+    monkeypatch.setattr(pipeline.mailer, "sent", lambda days, wanted: [])
     db.init()
     db.put("facts", fake_ai.FACTS)
     db.put("rules", fake_ai.RULES)

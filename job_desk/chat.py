@@ -67,6 +67,22 @@ def say(text: str) -> list[dict]:
     return history()
 
 
+def from_claude(do, also_note=False, **fields) -> str:
+    """One change that the person asked for in their Claude app. It shows up in this chat, where it can be undone."""
+    c = {**{k: "" for k in ("job", "stage", "date", "text", "field", "role", "company")}, **fields, "do": do}
+    if do not in ("stage", "note", "date", "new"):  # nothing that reaches rules, facts, follow-ups or sending
+        raise CantDo("that can only be changed in Job Desk.")
+    with _lock:
+        undo, ids = [], {c["job"]}
+        lines = [_do(c, ids, undo)]
+        if also_note:
+            lines.append(_do({**c, "do": "note"}, ids, undo))
+        lines = [x for x in lines if x]
+        if undo:
+            _keep("desk", "Changed from your Claude app.", lines, json.dumps(undo, ensure_ascii=False))
+    return ". ".join(lines) or "Nothing had to change."
+
+
 def _briefs(ids):
     """A guide for each interview or test still to come, made in the background like the ones for invitations by email."""
     for i in ids:

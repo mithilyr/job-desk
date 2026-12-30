@@ -53,6 +53,8 @@ def reply(p: str) -> dict:
                 "work": ["w0"], "projects": ["p0"], "skills": ["s0"], "projects_first": False}
     if "Check this job application against the facts" in p:
         return {"unsupported": []}
+    if "This person sent this email to an employer" in p:
+        return {"kind": "withdrew" if "withdraw" in p else "application" if "I apply" in p else "other"}
     if "This email answers a job application" in p:
         kind = "rejected" if "unfortunately" in p.lower() else "interview"
         return {"kind": kind, "summary": "They invite you to an interview on 12 January." if kind == "interview" else "They chose someone else.", "date": "2027-01-12" if kind == "interview" else ""}

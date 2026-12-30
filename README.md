@@ -47,7 +47,7 @@ It works in other countries too. It runs on your own computer. It uses the AI yo
 4. **It checks each advert** against your rules, and tells you why it fits or not.
 5. **It writes an application** for each job that fits. It only uses your facts, and checks the message for things that are not true.
 6. **It sends the application** from your email, every day, by itself. If the job needs a website form, it gets your message and CV ready for you.
-7. **It reads the replies**, follows up, and helps you prepare for interviews.
+7. **It reads the replies when they arrive**, follows up, and helps you prepare for interviews.
 
 **What it can't do:**
 
@@ -214,6 +214,15 @@ The chat can't send emails to employers.
 
 **About Speak:** on Windows it starts Windows voice typing (the same as pressing the Windows key and H). You see your words in the box, and nothing is used until you press **Send**. Windows sends your voice to Microsoft to turn it into words. It understands English, Tamil and many other languages, but not Sinhala yet. For Sinhala, type your message. On a Mac, use Dictation. Linux has no built-in voice typing.
 
+### Let it follow your email
+
+Job Desk notices an email when it arrives, usually within a minute. You don't have to wait for the daily check.
+
+- **An employer writes to you:** the job moves to interview, test, offer or rejected.
+- **You write to an employer from your own email:** if you applied for a job on your list, it is marked as applied. If you withdrew, it is closed.
+
+This works when the window is closed too, if **Also check when this window is closed** is on. Your computer must be on. If it was off, Job Desk catches up when it starts. It only reads: new emails never make it send anything.
+
 ### See what needs you
 
 Many jobs can only be answered on a website. They wait under **Needs you**, with your message and CV ready.
@@ -227,6 +236,12 @@ Open any job to see why it fits, the message, and the CV. You can change the mes
 ![A job page with the score, the message, the CV buttons, and the button to send](docs/images/job.png)
 
 **For a job on a website:** press **Copy message**, then **Show the CV file**, then **Apply on their site**. When you finish, press **I applied**.
+
+### See where your applications went
+
+Open **Flow** to see how many got an answer, an interview or an offer, and how many are still quiet. Press a box to see the companies in it. Choose one application to follow its story from start to end.
+
+![The Flow page: 17 applications, how many were answered, and the story of one of them](docs/images/flow.png)
 
 ### See the CV it makes
 
@@ -280,6 +295,25 @@ macOS and Linux: ~/job-desk/.venv/bin/job-desk news
 
 The command prints what is new since the last time: what was sent, to which company, and who replied. If you installed Job Desk in another folder, change the path.
 
+### Use it from your Claude app
+
+If you have the Claude desktop app, you can ask it "Any replies this week?" or tell it "I got an interview at Lake Foods on 12 January", and Job Desk is updated. Claude can read your jobs and change how far each one got. **It can't send emails** or change your settings, rules or CV facts.
+
+1. Close Job Desk.
+2. On Windows, open PowerShell from the Start menu and run this. If you installed Job Desk in another folder, change the path.
+
+```powershell
+& "$HOME\job-desk\.venv\Scripts\python.exe" -m job_desk connect
+```
+
+On macOS and Linux: `~/job-desk/.venv/bin/job-desk connect`
+
+3. Quit Claude completely and open it again.
+
+What Claude looks up becomes part of that Claude conversation. Every change is listed on Job Desk's chat page, where you can undo it. To stop, run the same line with `disconnect`.
+
+On Windows this moves your data to `.job-desk` in your home folder, because Windows hides the usual folder from the Claude app. The old database stays behind as `jobdesk.before-move.db`.
+
 ### Update it
 
 Job Desk tells you when there is a new version.
@@ -300,7 +334,7 @@ Your AI gives advice, but simple fixed checks decide. Job Desk will **not** emai
 - it asks for more years of experience than your limit
 - it also asks for a transcript, a test, a video, or anything else besides a CV and a message
 - the message has a number that is not in your facts, or makes you sound better than you are
-- you already applied for that job, or wrote to that company in the last 14 days
+- you already applied for that job, or applied to that company in the last 14 days, by email or on their website
 - you reached your limit for the day
 - the job board wants people to apply on its own website
 
@@ -312,7 +346,7 @@ If the internet stops while it is sending, Job Desk asks you to look in your Sen
 
 | Your computer | Where your data is |
 | --- | --- |
-| Windows | `%LOCALAPPDATA%\JobDesk` |
+| Windows | `%LOCALAPPDATA%\JobDesk`, or `%USERPROFILE%\.job-desk` once you connect your Claude app |
 | macOS | `~/Library/Application Support/JobDesk` |
 | Linux | `~/.local/share/job-desk` |
 
@@ -320,13 +354,13 @@ Your passwords and API keys are kept in your computer's own password store, not 
 
 **What leaves your computer:**
 
-- **To your AI:** your CV facts, your answers, what you write in the chat, the adverts, pictures you add, and replies from employers. With Ollama or LM Studio, these stay on your computer.
+- **To your AI:** your CV facts, your answers, what you write in the chat, the adverts, pictures you add, replies from employers, and emails you write to them. With Ollama or LM Studio, these stay on your computer.
 - **To employers:** your applications, from your own email.
 - **To Microsoft, only if you press Speak on Windows:** your voice, so that Windows can turn it into words.
 - **To job boards:** a search with your job titles and country.
 - **To GitHub:** once a day, a question: "What is the newest version?" You can turn this off.
 
-**To delete everything:** open **Settings**, go to **Your data**, type `ERASE` and press **Erase**. This also stops the daily check. Then delete the Job Desk folder, the desktop icon, and your app password.
+**To delete everything:** open **Settings**, go to **Your data**, type `ERASE` and press **Erase**. This also stops the daily check and the reading of email. Then delete the Job Desk folder, the desktop icon, and your app password.
 
 ## Fix a problem
 
@@ -387,7 +421,9 @@ Python with FastAPI and SQLite, and a plain JavaScript page in a desktop window.
 | `sources.py` | Job boards, web pages and pictures |
 | `pipeline.py` | The daily check. `why_not` holds the sending checks |
 | `mailer.py` | Sends email and reads replies |
-| `schedule.py` | Runs the check when the window is closed |
+| `watch.py` | Notices new email as it arrives (IMAP IDLE) |
+| `schedule.py` | Runs the check, and keeps `watch.py` going, when the window is closed |
+| `claude_app.py` | Lets the Claude app read and update jobs (MCP) |
 | `updates.py` | Asks GitHub for the newest version |
 | `server.py`, `web/` | The app itself |
 | `schema.sql` | The database, the same for everyone |

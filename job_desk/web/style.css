@@ -66,6 +66,22 @@ main{padding:26px 34px 60px 12px;max-width:1240px;width:100%}
 .flow div{display:grid;grid-template-columns:120px 1fr 40px;gap:12px;align-items:center;font-size:15px}
 .flow .bar{height:20px;border-radius:7px}.flow .bar i{border-radius:7px}
 
+/* flow page */
+.f-scroll{overflow-x:auto}
+.f-chart{display:block;width:100%;min-width:900px}
+.f-chart text{fill:var(--ink);font-size:15px;text-anchor:middle}.f-chart .f-n{font-size:19px;font-weight:600}
+.f-link{fill:var(--closed);fill-opacity:.45}.f-link.hot{fill:var(--accent);fill-opacity:.55}
+.f-line{fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round}
+.f-box{cursor:pointer}.f-box rect{fill:var(--tint)}.f-box.on rect{stroke:var(--ink);stroke-width:3}
+.f-box.hot rect{fill:var(--dark)}.f-chart .f-box.hot text{fill:var(--on-dark)}
+.f-box.none{cursor:default}.f-box.none rect{fill:var(--panel);stroke:var(--line);stroke-width:1.5}.f-chart .f-box.none text{fill:var(--soft)}
+.f-box:focus-visible{outline:none}.f-box:focus-visible rect{stroke:var(--accent);stroke-width:4}
+.trail{list-style:none;margin:0;padding:0}
+.trail li{display:grid;gap:1px;padding:0 0 16px 22px;position:relative;border-left:2px solid var(--line);margin-left:5px}
+.trail li:last-child{border-color:transparent;padding-bottom:0}
+.trail li::before{content:"";position:absolute;left:-7px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--accent)}
+.trail b{font-weight:500}
+
 /* lists */
 .list{background:var(--panel);border-radius:18px;padding:0 22px}
 .item{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:6px 16px;padding:16px 0;border-top:1px solid var(--line);align-items:start}
