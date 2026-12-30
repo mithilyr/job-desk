@@ -584,8 +584,8 @@ def run() -> str:
             return None
 
     try:
-        for j in db.jobs("stage='sending'"):  # the app closed in the middle of a send
-            db.set_job(j["id"], stage="unclear", note="The app closed while sending. Check your Sent folder.")
+        for j in db.jobs("stage='sending'") if not db.locked("web_lock", 15) else []:  # the app closed in the middle of a send
+            db.set_job(j["id"], stage="unclear", note="The app closed while applying. Check your " + ("email for a confirmation." if j["site_only"] or not j["email"] else "Sent folder."))
         replies = step("Replies", check_mail)
         found = step("Search", find)
         good = step("Choosing", choose)

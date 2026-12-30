@@ -46,12 +46,13 @@ It works in other countries too. It runs on your own computer. It uses the AI yo
 3. **It finds jobs every day:** jobs in Sri Lanka, and remote jobs from around the world.
 4. **It checks each advert** against your rules, and tells you why it fits or not.
 5. **It writes an application** for each job that fits. It only uses your facts, and checks the message for things that are not true.
-6. **It sends the application** from your email, every day, by itself. If the job needs a website form, it gets your message and CV ready for you.
+6. **It sends the application** from your email, every day, by itself. If the job needs a website form, your Claude can fill it in when you press a button, or you can do it yourself with the message and CV that are ready.
 7. **It reads the replies when they arrive**, follows up, and helps you prepare for interviews.
 
 **What it can't do:**
 
-- It does not fill in forms on websites. It writes your message and CV, and you press apply.
+- It fills in website forms only if your AI is a Claude subscription. With another AI, it writes your message and CV, and you press apply.
+- It does not make accounts, type passwords or solve robot checks. Those jobs wait for you.
 - It does not sign in to LinkedIn, Indeed or any other site.
 - AI can make mistakes. Read what it sends, most of all in the first few days.
 
@@ -227,6 +228,18 @@ This works when the window is closed too, if **Also check when this window is cl
 
 Many jobs can only be answered on a website. They wait under **Needs you**, with your message and CV ready.
 
+### Let your AI apply on websites
+
+Press **Apply to … jobs with my AI** under **Needs you**. Claude opens each website in your own Chrome, fills in the form, attaches your CV and submits it. **It does not ask you before each one.** You can watch, and press **Stop** at any time.
+
+![The Needs you page: a button to apply with the AI, and a question that a form asked](docs/images/apply.png)
+
+- **It never guesses.** If a form asks something new, such as "Do you have a driving licence?", the question waits for you under **Needs you**. Answer once, and it is used in every later form. You can change your answers in **My profile**.
+- **You can check it.** Each job page shows what was filled in, and what the website said.
+- **It leaves some for you:** sites that need an account, robot checks, and forms that ask for money, bank details or an identity number. It also never applies on LinkedIn, Indeed, Glassdoor or Facebook, because they don't allow it.
+
+**You need:** a Claude subscription as your AI, and the [Claude extension](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn) in Chrome, signed in with the same account. Keep Chrome open while it works. Each form takes a minute or more, and uses some of your Claude plan.
+
 ![The Needs you page: three jobs, with the reason each one waits](docs/images/needs-you.png)
 
 ### Look at an application
@@ -355,7 +368,7 @@ Your passwords and API keys are kept in your computer's own password store, not 
 **What leaves your computer:**
 
 - **To your AI:** your CV facts, your answers, what you write in the chat, the adverts, pictures you add, replies from employers, and emails you write to them. With Ollama or LM Studio, these stay on your computer.
-- **To employers:** your applications, from your own email.
+- **To employers:** your applications, from your own email. If you let your AI apply on websites, also what their forms ask for.
 - **To Microsoft, only if you press Speak on Windows:** your voice, so that Windows can turn it into words.
 - **To job boards:** a search with your job titles and country.
 - **To GitHub:** once a day, a question: "What is the newest version?" You can turn this off.
@@ -421,6 +434,7 @@ Python with FastAPI and SQLite, and a plain JavaScript page in a desktop window.
 | `sources.py` | Job boards, web pages and pictures |
 | `pipeline.py` | The daily check. `why_not` holds the sending checks |
 | `mailer.py` | Sends email and reads replies |
+| `websites.py`, `guard.py` | Has Claude fill in forms in Chrome, and checks each address it opens |
 | `watch.py` | Notices new email as it arrives (IMAP IDLE) |
 | `schedule.py` | Runs the check, and keeps `watch.py` going, when the window is closed |
 | `claude_app.py` | Lets the Claude app read and update jobs (MCP) |

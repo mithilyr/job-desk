@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
-JSON_FIELDS = ("missing", "demands", "cv", "trail")
+JSON_FIELDS = ("missing", "demands", "cv", "trail", "form")
 
 
 SHARED = Path.home() / ".job-desk"  # Windows only, after `job-desk connect`: the Claude app can't see the real AppData
@@ -52,7 +52,7 @@ def init():
     with connect() as con:
         con.executescript((Path(__file__).parent / "schema.sql").read_text("utf-8"))
         have = {r["name"] for r in con.execute("PRAGMA table_info(jobs)")}
-        for name, empty in (("outcome", "''"), ("trail", "'[]'")):  # added in 0.6.0
+        for name, empty in (("outcome", "''"), ("trail", "'[]'"), ("form", "'{}'")):  # added in 0.6.0 and 0.7.0
             if name not in have:
                 con.execute(f"ALTER TABLE jobs ADD COLUMN {name} TEXT NOT NULL DEFAULT {empty}")
     saved = get("settings")
@@ -225,6 +225,12 @@ def take_run_lock(name="run_lock", minutes=120) -> bool:
     with connect() as con:
         con.execute("DELETE FROM store WHERE key=? AND value < ?", (name, json.dumps(old)))
         return con.execute("INSERT OR IGNORE INTO store VALUES(?,?)", (name, json.dumps(now()))).rowcount == 1
+
+
+def locked(name, minutes) -> bool:
+    """Whether someone holds this lock and showed a sign of life in the last `minutes`."""
+    at = get(name)
+    return bool(at) and datetime.now() - datetime.fromisoformat(at) < timedelta(minutes=minutes)
 
 
 def drop_run_lock(name="run_lock"):

@@ -14,7 +14,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, chat, cv, db, interview, llm, mailer, pipeline, schedule, secrets, sources, updates, watch
+from . import __version__, chat, cv, db, interview, llm, mailer, pipeline, schedule, secrets, sources, updates, watch, websites
 
 WEB = Path(__file__).parent / "web"
 TOKEN = pysecrets.token_urlsafe(32)
@@ -80,7 +80,9 @@ def get_state():
         "installed": llm.detect(), "can_search": llm.can_search(), "mail_presets": mailer.PRESETS,
         "sources": [{"id": k, "name": v[0], "about": v[1]} for k, v in sources.SOURCES.items()],
         "run": pipeline.state, "last_run": db.get("last_run"), "sent_today": pipeline.sent_today(),
-        "watching": bool(watch.status()), "latest": max((u["id"] for u in db.updates(1)), default=0),
+        "watching": bool(watch.status()),
+        "web": {**websites.state, "can": websites.ready(), "todo": len(websites.todo()) if db.get("rules") else 0, "questions": websites.questions()},
+        "latest": max((u["id"] for u in db.updates(1)), default=0),
     }
 
 
@@ -124,7 +126,7 @@ def get_updates():
 
 @app.post("/api/export")
 def export():
-    data = {"facts": db.get("facts"), "rules": db.get("rules"), "answers": db.answers(), "jobs": db.jobs(), "updates": db.updates(5000)}
+    data = {"facts": db.get("facts"), "rules": db.get("rules"), "answers": db.answers(), "form_answers": websites.questions(), "jobs": db.jobs(), "updates": db.updates(5000)}
     folder = Path.home() / "Downloads"
     path = (folder if folder.is_dir() else Path.home()) / f"job-desk-copy-{db.today()}.json"
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
@@ -133,7 +135,7 @@ def export():
 
 @app.post("/api/erase")
 def erase():
-    if pipeline.state["running"]:
+    if pipeline.state["running"] or websites.state["running"]:
         raise HTTPException(400, "Wait for the current run to finish.")
     provider = db.settings()["provider"].get("id")
     if db.settings()["when_closed"]:
@@ -319,7 +321,7 @@ def finish(body: dict = Body(...)):
 def get_jobs():
     rows = db.jobs(order="added DESC, score DESC")
     for j in rows:
-        for big in ("ad", "message", "cv", "cv_file", "trail"):
+        for big in ("ad", "message", "cv", "cv_file", "trail", "form"):
             j.pop(big)
         j["brief"] = bool(j["brief"])
     return rows
@@ -329,6 +331,7 @@ def get_jobs():
 def get_job(job_id: str):
     j = need_job(job_id)
     j["blocked"] = pipeline.why_not(j, by_hand=True) if j["message"] else ""
+    j["by_ai"] = j["stage"] == "site" and websites.ready() and not websites.cannot(j)
     j["has_cv"] = bool(j.pop("cv_file"))
     j["brief"] = json.loads(j["brief"]) if j["brief"] else None
     j["history"] = pipeline.history(j)
@@ -399,11 +402,33 @@ def act(job_id: str, action: str, body: dict = Body(default={})):
             raise HTTPException(400, "Choose a stage for a job you applied to.")
         db.set_job(job_id, **pipeline.stage_change(j, stage))
         db.log(stage, f"You marked {j['company']}, {j['role']} as {stage}.", job_id)
+    elif action == "by-ai":
+        websites.start(j)
     elif action == "brief":
         pipeline.make_brief(j)
     else:
         raise HTTPException(404, "Unknown action.")
     return get_job(job_id)
+
+
+# ---------- employers' websites ----------
+
+@app.post("/api/websites")
+def apply_on_websites():
+    websites.start()
+    return {}
+
+
+@app.post("/api/websites/stop")
+def stop_websites():
+    websites.stop()
+    return {}
+
+
+@app.put("/api/form-answers")
+def put_form_answers(changes: dict = Body(...)):
+    websites.save_answers(changes)
+    return websites.questions()
 
 
 # ---------- chat ----------
